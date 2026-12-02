@@ -84,6 +84,9 @@ export const useAutoWMSListing = (service: string, path: string) => {
     ...queryOptions,
   });
   return {
+    // Whether there's a folder to fetch at all (an AutoWMS service, not a
+    // plain WMS url or a half-typed one).
+    isEnabled: enabled,
     items: enabled ? (query.data ?? EMPTY_LISTING) : EMPTY_LISTING,
     isFetching: enabled && query.isFetching,
     error:

@@ -103,4 +103,92 @@ describe('WMSLayerSelector', () => {
     ).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Next layer' })).toBeDisabled();
   });
+
+  it('filters the open tree by what is typed at its top, opening the groups that hold a match', () => {
+    const leaf = (name: string, title: string) => ({
+      name,
+      title,
+      children: [],
+    });
+    mockUseQueryGetWMSLayersTree.mockReturnValue({
+      name: null,
+      title: 'Service',
+      children: [
+        {
+          name: null,
+          title: 'Temperature',
+          children: [
+            leaf('t2m', 'Air temperature at 2 m'),
+            leaf('td', 'Dew point'),
+          ],
+        },
+        leaf('pressure', 'Air pressure at sea level'),
+        leaf('wind', 'Wind speed'),
+      ],
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any);
+    mockUseQueryGetWMSLayers.mockReturnValue([
+      { name: 't2m', title: 'Air temperature at 2 m' },
+      { name: 'td', title: 'Dew point' },
+      { name: 'pressure', title: 'Air pressure at sea level' },
+      { name: 'wind', title: 'Wind speed' },
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    ] as any);
+    const onSelectLayer = vi.fn();
+    render(
+      <WMSLayerSelector
+        layerName="wind"
+        serviceUrl={serviceUrl}
+        onSelectLayer={onSelectLayer}
+      />,
+    );
+
+    fireEvent.mouseDown(screen.getByRole('combobox'));
+    const filter = screen.getByLabelText('Filter layers');
+    expect(filter).toHaveFocus();
+
+    fireEvent.change(filter, { target: { value: 'air' } });
+
+    expect(
+      screen
+        .getAllByRole('treeitem')
+        .map((item) => item.querySelector('.MuiTreeItem-label')?.textContent),
+    ).toEqual([
+      // The service itself, and the group with a match in it, open.
+      'Service',
+      'Temperature',
+      'Air temperature at 2 m',
+      'Air pressure at sea level',
+    ]);
+
+    fireEvent.click(screen.getByText('Air temperature at 2 m'));
+    expect(onSelectLayer).toHaveBeenCalledWith('t2m');
+  });
+
+  it('says so when no layer matches the filter', () => {
+    mockUseQueryGetWMSLayersTree.mockReturnValue({
+      name: null,
+      title: 'Service',
+      children: [{ name: 'wind', title: 'Wind speed', children: [] }],
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any);
+    mockUseQueryGetWMSLayers.mockReturnValue([
+      { name: 'wind', title: 'Wind speed' },
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    ] as any);
+    render(
+      <WMSLayerSelector
+        layerName="wind"
+        serviceUrl={serviceUrl}
+        onSelectLayer={vi.fn()}
+      />,
+    );
+
+    fireEvent.mouseDown(screen.getByRole('combobox'));
+    fireEvent.change(screen.getByLabelText('Filter layers'), {
+      target: { value: 'radar' },
+    });
+
+    expect(screen.getByText('No layers match "radar".')).toBeInTheDocument();
+  });
 });

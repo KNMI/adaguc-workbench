@@ -1,6 +1,8 @@
 import * as React from 'react';
 import {
   Autocomplete,
+  Chip,
+  createFilterOptions,
   IconButton,
   Paper,
   Stack,
@@ -9,6 +11,8 @@ import {
 } from '@mui/material';
 import ArrowForwardSharp from '@mui/icons-material/ArrowForwardSharp';
 import DeleteIcon from '@mui/icons-material/Delete';
+
+const filterByInput = createFilterOptions<string>();
 
 interface AutoWMSServiceFieldProps {
   value: string;
@@ -42,6 +46,11 @@ const AutoWMSServiceField = ({
       ]
     : recentServices;
 
+  // The field holds the service that's loaded, so filtering the list by
+  // it would leave just that one: on opening, every option shows, and
+  // typing narrows them down from there.
+  const [isFiltering, setIsFiltering] = React.useState(false);
+
   return (
     <Paper sx={{ m: 1, p: 1.5, borderRadius: 2 }}>
       <Stack direction="row" spacing={1}>
@@ -50,8 +59,17 @@ const AutoWMSServiceField = ({
           freeSolo
           openOnFocus
           options={options}
+          filterOptions={(allOptions, state) =>
+            isFiltering ? filterByInput(allOptions, state) : allOptions
+          }
+          onOpen={() => {
+            setIsFiltering(false);
+          }}
           inputValue={value}
-          onInputChange={(_event, newValue) => {
+          onInputChange={(_event, newValue, reason) => {
+            if (reason === 'input') {
+              setIsFiltering(true);
+            }
             onChange(newValue);
           }}
           // freeSolo's onChange already fires with the typed value on
@@ -86,6 +104,14 @@ const AutoWMSServiceField = ({
                 >
                   {option}
                 </span>
+                {option === defaultService && (
+                  <Chip
+                    label="Default"
+                    size="small"
+                    variant="outlined"
+                    sx={{ ml: 1, flexShrink: 0 }}
+                  />
+                )}
                 {option !== defaultService && (
                   <IconButton
                     size="small"

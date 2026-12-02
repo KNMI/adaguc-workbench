@@ -1,9 +1,13 @@
 import * as React from 'react';
-import { Typography } from '@mui/material';
+import { Box, Tooltip, Typography } from '@mui/material';
 import { AdagucLayer } from '../../../store/types';
 import { extractServiceErrorMessage } from '../../../utils/extractServiceErrorMessage';
+import {
+  recordRequestDuration,
+  useRequestDuration,
+} from '../../../utils/requestDurations';
 
-export type SubTab = 'GetFeatureInfo' | 'TimeSeries' | 'Histogram';
+export type SubTab = 'GetFeatureInfo' | 'TimeSeries' | 'Profile' | 'Histogram';
 
 export interface SubPanelProps {
   mapId: string;
@@ -26,11 +30,20 @@ export const queryPanelQueryOptions = {
 // status): `message` is the server's own explanation, when it gave one.
 export class ServiceError extends Error {}
 
+// Also records how long it took, from sending the request to having the
+// whole response (or failing) - under `timingUrl`, the request url its
+// result is shown for, when that differs (a retry).
 export const fetchText = async (
   url: string,
+  timingUrl: string = url,
 ): Promise<{ ok: boolean; text: string }> => {
-  const response = await fetch(url);
-  return { ok: response.ok, text: await response.text() };
+  const started = performance.now();
+  try {
+    const response = await fetch(url);
+    return { ok: response.ok, text: await response.text() };
+  } finally {
+    recordRequestDuration(timingUrl, performance.now() - started);
+  }
 };
 
 // Parses one response, turning a refused request into a ServiceError
@@ -122,29 +135,45 @@ export const RequestLink = ({
 interface QueryLayerItemProps {
   layer: AdagucLayer;
   subTab: SubTab;
+  // The request this layer's result comes from, for showing how long it
+  // took.
+  requestUrl: string | undefined;
   caption: React.ReactNode;
   children: React.ReactNode;
 }
 
-// One layer's result, in the same frame for every subtab.
+// One layer's result, in the same frame for every subtab - with how long
+// its request took, like a layer card shows its last GetMap request's.
 export const QueryLayerItem = ({
   layer,
   subTab,
+  requestUrl,
   caption,
   children,
-}: QueryLayerItemProps): React.ReactElement => (
-  <div className="query_panel_item">
-    <div className="query_panel_item_header">
-      <code>{layer.name}</code>
+}: QueryLayerItemProps): React.ReactElement => {
+  const durationMs = useRequestDuration(requestUrl);
+  return (
+    <div className="query_panel_item">
+      <div className="query_panel_item_header">
+        <code>{layer.name}</code>
+      </div>
+      <Typography
+        variant="caption"
+        color="text.secondary"
+        sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}
+      >
+        {subTab}
+        {caption}
+        <Tooltip title={`Duration of this layer's last ${subTab} request`}>
+          <Box
+            component="span"
+            sx={{ ml: 'auto', pr: 0.5, whiteSpace: 'nowrap' }}
+          >
+            {durationMs !== undefined ? `${durationMs} ms` : '--- ms'}
+          </Box>
+        </Tooltip>
+      </Typography>
+      <div className="query_panel_item_body">{children}</div>
     </div>
-    <Typography
-      variant="caption"
-      color="text.secondary"
-      sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}
-    >
-      {subTab}
-      {caption}
-    </Typography>
-    <div className="query_panel_item_body">{children}</div>
-  </div>
-);
+  );
+};

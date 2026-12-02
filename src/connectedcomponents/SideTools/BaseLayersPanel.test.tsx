@@ -4,6 +4,7 @@ import { Provider } from 'react-redux';
 import { LayerType } from '@opengeoweb/webmap';
 import { createAppStore } from '../../store/store';
 import { AdagucBaseLayer } from '../../store/types';
+import { DEFAULT_BASE_LAYERS } from '../../utils/baseLayerPresets';
 import BaseLayersPanel from './BaseLayersPanel';
 
 const baseMap: AdagucBaseLayer = {
@@ -25,10 +26,11 @@ const overlay: AdagucBaseLayer = {
   enabled: false,
 };
 
-// Renders the panel inside a real store holding just these two base layers.
-const renderPanel = () => {
+// Renders the panel inside a real store holding just these two base layers,
+// or the given ones.
+const renderPanel = (baseLayers: AdagucBaseLayer[] = [baseMap, overlay]) => {
   const store = createAppStore({
-    viewer: { maps: {}, services: {}, baseLayers: [baseMap, overlay] },
+    viewer: { maps: {}, services: {}, baseLayers },
   });
   render(
     <Provider store={store}>
@@ -76,5 +78,22 @@ describe('BaseLayersPanel', () => {
     expect(
       screen.getByRole('checkbox', { name: 'World country borders' }),
     ).toBeChecked();
+  });
+
+  it("offers KNMI's app background as a base map, from geoservices, off by default", () => {
+    renderPanel(DEFAULT_BASE_LAYERS);
+
+    expect(
+      screen.getByRole('checkbox', { name: 'KNMI app background (Europe)' }),
+    ).not.toBeChecked();
+    expect(
+      DEFAULT_BASE_LAYERS.find(
+        (layer) => layer.id === 'baselayer-knmi-app-background',
+      ),
+    ).toMatchObject({
+      name: 'knmi_app_background',
+      service: 'https://geoservices.knmi.nl/adagucserver?dataset=baselayers&',
+      layerType: LayerType.baseLayer,
+    });
   });
 });

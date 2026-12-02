@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { Mosaic, MosaicNode } from 'react-mosaic-component';
+import { AdagucPanel } from '../store/types';
 
 export interface AdagucMosaicProps {
   mosaicItems: { [viewId: string]: React.ReactElement };
@@ -7,6 +8,8 @@ export interface AdagucMosaicProps {
   // collapsed into a narrow strip with just their own expand button.
   layerPanelIsExpanded: boolean;
   toolsPanelIsExpanded: boolean;
+  // Called when the user drags a collapsed panel's divider: see onRelease.
+  onExpandPanel: (panel: AdagucPanel) => void;
 }
 
 // Wide enough that the footer icon row (now 8 icons, including the two
@@ -21,6 +24,7 @@ export const AdagucMosaic = ({
   mosaicItems,
   layerPanelIsExpanded,
   toolsPanelIsExpanded,
+  onExpandPanel,
 }: AdagucMosaicProps): React.ReactElement<AdagucMosaicProps> => {
   // Mosaic (used uncontrolled here) resets its whole layout - including
   // any panel the user resized by dragging - whenever initialValue is a
@@ -72,6 +76,22 @@ export const AdagucMosaic = ({
     <Mosaic<string>
       renderTile={(id) => mosaicItems[id]}
       initialValue={initialValue}
+      // A collapsed panel only hides its contents (see LayerPanel), so
+      // dragging its strip wider by the divider - easily done by accident,
+      // as the divider's grab area overlaps the strip's expand button -
+      // used to leave a wide, empty panel. A drag like that now expands
+      // the panel properly instead. The outer split (path []) sizes the
+      // layer panel, the inner one (path [1]) the tool panel.
+      onRelease={(_node, meta) => {
+        if (meta?.type !== 'resize') {
+          return;
+        }
+        if (meta.path.length === 0 && !layerPanelIsExpanded) {
+          onExpandPanel('layers');
+        } else if (meta.path.length === 1 && !toolsPanelIsExpanded) {
+          onExpandPanel('tools');
+        }
+      }}
     />
   );
 };

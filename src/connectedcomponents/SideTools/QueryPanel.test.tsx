@@ -81,6 +81,7 @@ vi.mock('recharts', async () => {
     XAxis: () => null,
     YAxis: () => null,
     CartesianGrid: () => null,
+    ReferenceLine: () => null,
     Tooltip: () => null,
     // QueryPanel passes its own SeriesLegend element (a real component,
     // not part of recharts) as `content` - rendering it as-is here, like

@@ -90,6 +90,11 @@ const SideToolPanel = ({
               toolsPanelIsExpanded ? 'Collapse tool panel' : 'Expand tool panel'
             }
             aria-expanded={toolsPanelIsExpanded}
+            // Above react-mosaic's divider (z-index 1, and a later sibling
+            // of the tiles, so otherwise painted on top), whose grab area
+            // overlaps this button's edge while the panel is collapsed: a
+            // press there would start a resize drag instead of a click.
+            sx={{ zIndex: 2 }}
             onClick={() => {
               toggleExpandToolsPanel(!toolsPanelIsExpanded);
             }}

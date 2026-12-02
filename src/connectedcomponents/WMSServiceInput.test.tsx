@@ -9,7 +9,7 @@ import {
 } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { createAsyncThunk } from '@reduxjs/toolkit';
-import { createAppStore } from '../store/store';
+import { actions, createAppStore } from '../store/store';
 import { thunks } from '../store/thunks';
 import WMSServiceInput from './WMSServiceInput';
 
@@ -79,6 +79,34 @@ describe('WMSServiceInput', () => {
     delete (globalThis as any).fetch;
   });
 
+  it('opens a permalink to this app as the map it describes, in place of the layers on the map, without probing', async () => {
+    render(<WMSServiceInput />);
+
+    typeAndSubmit(
+      'https://example.org/explorer/?srs=EPSG%3A28992&bbox=0,1,2,3' +
+        '&service=https%3A%2F%2Fa.nl%2Fwms%3F&layer=temp$image%2Fpng$true$warm%2Fshaded$1$0',
+    );
+
+    const types = mockDispatch.mock.calls.map(
+      ([action]) => (action as { type?: string }).type,
+    );
+    expect(types).toContain(actions.removeAllLayers.type);
+    expect(types).toContain(actions.requestSetProjection.type);
+    await waitFor(() => {
+      expect(mockAddLayer).toHaveBeenCalledWith(
+        expect.objectContaining({
+          serviceUrl: 'https://a.nl/wms?',
+          name: 'temp',
+          styleName: 'warm/shaded',
+        }),
+      );
+    });
+    expect(requestedAutoWMSService()).toBeUndefined();
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText(PLACEHOLDER)).toHaveValue('');
+    });
+  });
+
   it('adds a service=wms url as a layer, without probing', async () => {
     render(<WMSServiceInput />);
 
@@ -118,7 +146,7 @@ describe('WMSServiceInput', () => {
     expect(screen.getByRole('alert')).toBeInTheDocument();
   });
 
-  it('routes an AutoWMS-looking url to the AutoWMS panel, without probing', () => {
+  it('routes an AutoWMS-looking url to the AutoWMS panel, without probing, and clears the field', async () => {
     // Regression guard: AutoWMS explorer endpoints are plain file-listing
     // services, not OGC WMS ones, so they can't be added as a map layer.
     render(<WMSServiceInput />);
@@ -129,6 +157,11 @@ describe('WMSServiceInput', () => {
       'https://plieger-Precision-5680//autowms?',
     );
     expect(mockAddLayer).not.toHaveBeenCalled();
+    // Regression guard: handled straight away, it used to come back into
+    // the field right after being cleared.
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText(PLACEHOLDER)).toHaveValue('');
+    });
   });
 
   it('does nothing when the field is empty', () => {

@@ -20,6 +20,8 @@ import {
 } from '../utils/recentServices';
 import { fetchDefaultAutoWMSService } from '../utils/defaultAutoWMSService';
 import { resolveAutoWMSUrl } from '../utils/resolveAutoWMSUrl';
+import { isPermalink } from '../utils/permalinkView';
+import { applyPermalink } from './handleWindowLocationQueryString';
 
 // AutoWMS explorer endpoints (see AutoWMS.tsx) are plain file-listing
 // services, not OGC WMS ones - a url naming "autowms" always opens the
@@ -118,6 +120,14 @@ const WMSServiceInput = ({
         .unwrap()
         .then(() => finish());
 
+    // A permalink to this app: the map it describes, in place of this one.
+    if (isPermalink(service)) {
+      applyPermalink(mapId, dispatch, new URL(service).search, {
+        replaceLayers: true,
+      });
+      finish();
+      return;
+    }
     if (isAutoWMSServiceUrl(service)) {
       dispatch(actions.requestAutoWMSService({ service }));
       finish();
@@ -174,6 +184,11 @@ const WMSServiceInput = ({
         freeSolo
         openOnFocus
         options={options}
+        // Nothing stays selected: what's submitted is handled, not kept -
+        // otherwise MUI puts a url that was handled straight away (a
+        // permalink, an AutoWMS url) back in the field, right after it's
+        // been cleared.
+        value={null}
         inputValue={value}
         onInputChange={(_event, newValue) => {
           setValue(newValue);

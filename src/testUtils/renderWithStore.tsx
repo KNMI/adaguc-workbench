@@ -24,9 +24,10 @@ export const emptyMap = (overrides: Partial<AdagucMap> = {}): AdagucMap => ({
 export const renderWithStore = (
   ui: React.ReactElement,
   maps: ViewerState['viewer']['maps'] = {},
+  baseLayers: ViewerState['viewer']['baseLayers'] = [],
 ): RenderResult & { store: ReturnType<typeof createAppStore> } => {
   const store = createAppStore({
-    viewer: { maps, services: {}, baseLayers: [] },
+    viewer: { maps, services: {}, baseLayers },
   });
   return {
     store,

@@ -1014,6 +1014,92 @@ describe('AutoWMS', () => {
     expect(screen.queryByText(/No layers match/)).not.toBeInTheDocument();
   });
 
+  it('links to the request behind the list currently shown', async () => {
+    const DATASET_WMS =
+      'https://example.com/adaguc-server/adagucserver?dataset=adaguc.tests.wikgeneric&';
+    const mockFetch = makeFetchMock((url) => {
+      if (url === './config.json') {
+        return Promise.resolve({});
+      }
+      if (url.includes('path=/adaguc::datasets')) {
+        return Promise.resolve({
+          result: [
+            {
+              path: '/adaguc::datasets/adaguc.tests.wikgeneric.xml',
+              name: 'adaguc.tests.wikgeneric',
+              leaf: true,
+              adaguc: DATASET_WMS,
+            },
+          ],
+        });
+      }
+      return Promise.resolve({
+        result: [
+          { path: '/adaguc::datasets', name: 'adaguc::datasets', leaf: false },
+        ],
+      });
+    });
+    globalThis.fetch = mockFetch;
+    mockQueryWMSLayers.mockResolvedValue([
+      { name: 'layer1', title: 'Layer One', styles: [] },
+    ] as unknown as LayerProps[]);
+    mockQueryWMSServiceInfo.mockResolvedValue({
+      abstract: '',
+    } as unknown as WMSServiceInfo);
+
+    render(<AutoWMS addLayer={vi.fn()} />);
+    await flushConfigFetch(mockFetch);
+    // Nothing is fetched yet, so there's nothing to link to.
+    expect(
+      screen.queryByRole('link', { name: 'Open request in new tab' }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Add AutoWMS or WMS service'), {
+      target: { value: AUTOWMS_URL },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Load service' }));
+    fireEvent.click(await screen.findByText('adaguc::datasets'));
+    await screen.findByText('adaguc.tests.wikgeneric');
+
+    const link = screen.getByRole('link', { name: 'Open request in new tab' });
+    expect(link).toHaveAttribute(
+      'href',
+      `${AUTOWMS_URL}request=getfiles&path=/adaguc::datasets`,
+    );
+    expect(link).toHaveAttribute('target', '_blank');
+    // The very request the folder was listed with.
+    expect(mockFetch).toHaveBeenCalledWith(link.getAttribute('href'));
+
+    fireEvent.click(screen.getByText('adaguc.tests.wikgeneric'));
+    expect(await screen.findByText('Layer One')).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'Open request in new tab' }),
+    ).toHaveAttribute(
+      'href',
+      `${DATASET_WMS}SERVICE=WMS&REQUEST=GetCapabilities`,
+    );
+  });
+
+  it('links to the GetCapabilities request of a directly entered WMS url', async () => {
+    const mockFetch = makeFetchMock(configJsonHandler);
+    globalThis.fetch = mockFetch;
+    mockQueryWMSLayers.mockResolvedValue([]);
+    mockQueryWMSServiceInfo.mockResolvedValue({
+      abstract: '',
+    } as unknown as WMSServiceInfo);
+    render(<AutoWMS addLayer={vi.fn()} />);
+    await flushConfigFetch(mockFetch);
+
+    fireEvent.change(screen.getByLabelText('Add AutoWMS or WMS service'), {
+      target: { value: WMS_URL },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Load service' }));
+
+    expect(
+      await screen.findByRole('link', { name: 'Open request in new tab' }),
+    ).toHaveAttribute('href', `${WMS_URL}SERVICE=WMS&REQUEST=GetCapabilities`);
+  });
+
   it('confirms a service opened with Load, but not one loaded at start-up', async () => {
     const mockFetch = makeFetchMock(configJsonHandler);
     globalThis.fetch = mockFetch;
@@ -1421,6 +1507,47 @@ describe('AutoWMS', () => {
         name: `Remove ${DEFAULT_URL} from recent services`,
       }),
     ).not.toBeInTheDocument();
+  });
+
+  it('lists every service, the default first and marked as such, when opened with a service in the field - and filters only once typed in', async () => {
+    // Regression guard: the field holds the loaded service, and the list
+    // used to be filtered by it - so it showed only that one service.
+    const RECENT_SERVICES_KEY = 'adaguc_recent_wms_services';
+    const DEFAULT_URL = 'https://geoservices.knmi.nl/autowms?';
+    window.localStorage.setItem(
+      RECENT_SERVICES_KEY,
+      JSON.stringify(['https://a/autowms?', 'https://b/wms?']),
+    );
+    const mockFetch = makeFetchMock((url) => {
+      if (url === './config.json') {
+        return Promise.resolve({ autowmsurl: DEFAULT_URL });
+      }
+      return Promise.resolve({ result: [] });
+    });
+    globalThis.fetch = mockFetch;
+
+    render(<AutoWMS addLayer={vi.fn()} />);
+    await flushConfigFetch(mockFetch);
+    const input = screen.getByLabelText('Add AutoWMS or WMS service');
+    await waitFor(() => {
+      expect(input).toHaveValue(DEFAULT_URL);
+    });
+
+    fireEvent.focus(input);
+
+    const options = screen.getAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual([
+      `${DEFAULT_URL}Default`,
+      'https://a/autowms?',
+      'https://b/wms?',
+    ]);
+    expect(within(options[0]).getByText('Default')).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: 'https://b' } });
+
+    expect(
+      screen.getAllByRole('option').map((option) => option.textContent),
+    ).toEqual(['https://b/wms?']);
   });
 
   it('does not duplicate the default AutoWMS endpoint when it is also in recent history', async () => {

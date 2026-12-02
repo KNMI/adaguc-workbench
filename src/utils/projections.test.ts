@@ -54,6 +54,26 @@ describe('projections', () => {
     },
   );
 
+  it('projects to the Meteosat 0° satellite view (EPSG:40001) the way PROJ does', () => {
+    // Amsterdam, as PROJ's cs2cs projects it with the same definition.
+    const [x, y] = transform([4.9, 52.37], 'EPSG:4326', 'EPSG:40001');
+    expect(Math.abs(x - 311650.003)).toBeLessThan(1);
+    expect(Math.abs(y - 4673846.417)).toBeLessThan(1);
+    // The far side of the globe isn't in view at all.
+    const farSide = transform([120, 10], 'EPSG:4326', 'EPSG:40001');
+    expect(farSide.every(Number.isFinite)).toBe(false);
+  });
+
+  it('limits the satellite view (EPSG:40001) to the visible disk', () => {
+    // The limb: on the equator 90° away from the satellite's longitude,
+    // a hair inside it, still projects - and lands on the extent's edge.
+    const [limbX] = transform([81.29, 0], 'EPSG:4326', 'EPSG:40001');
+    const extent = getProjection('EPSG:40001')?.getExtent();
+    expect(extent?.[2]).toBeGreaterThan(limbX);
+    expect((extent?.[2] ?? 0) - limbX).toBeLessThan(5000);
+    expect(extent?.[0]).toBe(-(extent?.[2] ?? 0));
+  });
+
   it('limits Mollweide (EPSG:7399) to the area it is valid for', () => {
     // Outside it the inverse returns nonsense - see the extent's comment.
     const [maxX] = transform([180, 0], 'EPSG:4326', 'EPSG:7399');

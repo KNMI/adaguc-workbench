@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { AppBar, Box, IconButton, Toolbar, Tooltip } from '@mui/material';
-import MenuIcon from '@mui/icons-material/Menu';
+import AddDataIcon from '@mui/icons-material/LibraryAdd';
 import SharePermalinkIcon from '@mui/icons-material/Share';
 import PublicIcon from '@mui/icons-material/Public';
 import AdagucAboutDialog from './AdagucAboutDialog';
@@ -67,17 +67,19 @@ const AdagucAppBar = (): React.ReactElement => {
               <PublicIcon sx={{ fontSize: 28 }} />
             </IconButton>
           </Tooltip>
-          <IconButton
-            size="large"
-            color="inherit"
-            aria-label="menu"
-            sx={{ mr: 2 }}
-            onClick={() => {
-              setAddDataDialogOpen(true);
-            }}
-          >
-            <MenuIcon sx={{ fontSize: 28 }} />
-          </IconButton>
+          <Tooltip title="Add data">
+            <IconButton
+              size="large"
+              color="inherit"
+              aria-label="Add data"
+              sx={{ mr: 2 }}
+              onClick={() => {
+                setAddDataDialogOpen(true);
+              }}
+            >
+              <AddDataIcon sx={{ fontSize: 28 }} />
+            </IconButton>
+          </Tooltip>
           <Tooltip title="Share permalink">
             <IconButton
               size="large"

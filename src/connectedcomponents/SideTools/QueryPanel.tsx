@@ -8,6 +8,7 @@ import { SubTab } from './query/queryShared';
 import GetFeatureInfoPanel from './query/GetFeatureInfoPanel';
 import TimeSeriesPanel from './query/TimeSeriesPanel';
 import HistogramPanel from './query/HistogramPanel';
+import ProfilePanel from './query/ProfilePanel';
 
 export interface QueryPanelProps {
   mapId: string;
@@ -18,12 +19,19 @@ export interface QueryPanelProps {
   isActive: boolean;
 }
 
-const SUB_TABS: SubTab[] = ['GetFeatureInfo', 'TimeSeries', 'Histogram'];
+const SUB_TABS: SubTab[] = [
+  'GetFeatureInfo',
+  'TimeSeries',
+  'Profile',
+  'Histogram',
+];
 
 const subTabInstructions: Record<SubTab, string> = {
   GetFeatureInfo: 'Click on the map for info at that point.',
   TimeSeries:
     "Click on the map for a time series at that point. Click a dot on the chart to set the layer's time to that value.",
+  Profile:
+    "Click on the map for a vertical profile at that point. Click a point on the chart to set the layer's level.",
   Histogram: 'Select an area on the map for a histogram of that area.',
 };
 
@@ -77,6 +85,7 @@ const QueryPanel = ({
         isShown={subTab === 'GetFeatureInfo'}
       />
       <TimeSeriesPanel mapId={mapId} isShown={subTab === 'TimeSeries'} />
+      <ProfilePanel mapId={mapId} isShown={subTab === 'Profile'} />
       <HistogramPanel mapId={mapId} isShown={subTab === 'Histogram'} />
       {!hasEnabledLayers && <div>No layers added</div>}
     </div>

@@ -12,6 +12,11 @@ import { actions, useAppDispatch } from '../store/store';
 import { AdagucLayer } from '../store/types';
 import { AnimationTick } from './AnimationClock';
 import { dimensionsWithValues } from '../utils/dimensionsWithValues';
+import {
+  getLayerAnimationFrames,
+  getReadAheadTimes,
+  loadAnimationFramesAhead,
+} from '../utils/animationReadAhead';
 
 // Stable reference, since a fresh {} literal on every render would make
 // TimeContext.Provider's value prop "change" every render even when
@@ -118,6 +123,20 @@ const AnimatedMapLayer = ({
       animationTick.time
     );
   }, [layer.id, animationTick]);
+
+  // Loads the next few frames on every step (see animationReadAhead), so
+  // they're there by the time they're shown - also while the animation is
+  // still being built up, before webmap-react's own prefetch gets going.
+  React.useEffect(() => {
+    if (!snappedTime || !animationTick) {
+      return;
+    }
+    const frames = getLayerAnimationFrames(
+      layer.id,
+      animationTick.timeContext.prefetchList,
+    );
+    loadAnimationFramesAhead(layer.id, getReadAheadTimes(frames, snappedTime));
+  }, [layer.id, snappedTime, animationTick]);
 
   // useAnimationForLayer (used by the clock) only drives the map's own
   // rendering - it never touches redux, so the sidebar's time slider

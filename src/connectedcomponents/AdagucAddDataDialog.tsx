@@ -1,7 +1,16 @@
 import * as React from 'react';
-import { Dialog, DialogContent, DialogTitle, IconButton } from '@mui/material';
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  IconButton,
+  Stack,
+  Typography,
+} from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
-import AddDataComponent, { DataElementType } from './AddDataComponent';
+import AddDataComponent from './AddDataComponent';
+import { AddDataEntry, isAddDataView } from '../utils/addDataCatalog';
+import { applyPermalink } from './handleWindowLocationQueryString';
 import { useAppDispatch } from '../store/store';
 import { MAP_ID } from '../store/mapId';
 import { thunks } from '../store/thunks';
@@ -17,13 +26,18 @@ const AdagucAddDataDialog = ({
   const dispatch = useAppDispatch();
   const mapId = MAP_ID;
 
-  const handleAddData = (args: DataElementType) => {
+  const handleAddData = (entry: AddDataEntry) => {
     onDialogOpen(false);
+    if (isAddDataView(entry)) {
+      applyPermalink(mapId, dispatch, entry.view, { replaceLayers: true });
+      return;
+    }
     dispatch(
       thunks.addLayer({
         mapId,
-        serviceUrl: args.service,
-        name: args.layer,
+        serviceUrl: entry.service,
+        name: entry.layer,
+        styleName: entry.style,
         announce: true,
       }),
     )
@@ -42,22 +56,26 @@ const AdagucAddDataDialog = ({
       maxWidth="lg"
       fullWidth
     >
-      <DialogTitle>Add data</DialogTitle>{' '}
-      <IconButton
-        aria-label="close"
-        onClick={() => {
-          onDialogOpen(false);
-        }}
-        sx={{
-          position: 'absolute',
-          right: 8,
-          top: 8,
-          color: (theme) => theme.palette.grey[500],
-        }}
-      >
-        <CloseIcon />
-      </IconButton>
-      <DialogContent style={{ height: '70vh' }}>
+      <DialogTitle component="div" sx={{ pr: 6 }}>
+        <Stack spacing={0.25}>
+          <Typography variant="h6" component="h2">
+            Add data
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            Live datasets from KNMI, or any WMS service of your own.
+          </Typography>
+        </Stack>
+        <IconButton
+          aria-label="close"
+          onClick={() => {
+            onDialogOpen(false);
+          }}
+          sx={{ position: 'absolute', right: 8, top: 8 }}
+        >
+          <CloseIcon />
+        </IconButton>
+      </DialogTitle>
+      <DialogContent dividers sx={{ height: '70vh' }}>
         <AddDataComponent
           handleAddData={handleAddData}
           onServiceHandled={() => {

@@ -3,7 +3,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import AdagucAppBar from './AdagucAppBar';
 
 vi.mock('./AdagucAddDataDialog', () => ({
-  default: () => null,
+  default: ({ isDialogOpen }: { isDialogOpen: boolean }) =>
+    isDialogOpen ? <div data-testid="add-data-dialog" /> : null,
 }));
 vi.mock('./AdagucCreatePermalinkDialog', () => ({
   default: ({ isDialogOpen }: { isDialogOpen: boolean }) =>
@@ -38,6 +39,16 @@ describe('AdagucAppBar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Predefined areas' }));
 
     expect(screen.getByTestId('predefined-areas-dialog')).toBeInTheDocument();
+  });
+
+  it('opens the add data dialog from its own, named toolbar button', () => {
+    render(<AdagucAppBar />);
+
+    expect(screen.queryByTestId('add-data-dialog')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add data' }));
+
+    expect(screen.getByTestId('add-data-dialog')).toBeInTheDocument();
   });
 
   it('opens the permalink dialog from its own, distinctly-labelled toolbar button', () => {

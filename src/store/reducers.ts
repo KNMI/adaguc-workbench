@@ -80,6 +80,43 @@ const getStyleListForReduxLayer = (
   return serviceLayer?.styles ?? [];
 };
 
+// Links a newly added layer's dimensions with the same dimension of other
+// layers it has values in common with, so they're in sync by default: it
+// joins those already linked together, taking on their value, or - when
+// none of them is linked yet - forms a linked pair with the most recently
+// added of them (the first in the list), taking on its value. Only where
+// nobody chose otherwise: a dimension whose `linked` is already set either
+// way (by its checkbox, a permalink, or a duplicated layer) is left as is,
+// on both sides.
+const linkOverlappingDimensions = (
+  mapLayers: AdagucLayer[],
+  draftLayer: AdagucLayer,
+  overlappingDimensions: Record<string, string[]>,
+): void => {
+  Object.entries(overlappingDimensions).forEach(([name, layerIds]) => {
+    const dimension = draftLayer.dimensions.find((dim) => dim.name === name);
+    if (!dimension || dimension.linked !== undefined) {
+      return;
+    }
+    const partners = mapLayers.flatMap((layer) => {
+      if (layer.id === draftLayer.id || !layerIds.includes(layer.id)) {
+        return [];
+      }
+      const partner = layer.dimensions.find((dim) => dim.name === name);
+      return partner && partner.linked !== false ? [partner] : [];
+    });
+    const linkWith = partners.find((partner) => partner.linked) ?? partners[0];
+    if (!linkWith) {
+      return;
+    }
+    linkWith.linked = true;
+    dimension.linked = true;
+    if (linkWith.currentValue !== undefined) {
+      dimension.currentValue = linkWith.currentValue;
+    }
+  });
+};
+
 export const reducers = {
   registerMap: (
     draftState: AdagucMapsState,
@@ -315,7 +352,11 @@ export const reducers = {
     if (!draftState.maps[mapId]?.layers) {
       return;
     }
-    draftState.maps[mapId].layers.length = 0;
+    const map = draftState.maps[mapId];
+    map.layers.length = 0;
+    // Nothing left to step through (see removeLayer).
+    map.isAnimating = false;
+    map.animation = undefined;
   },
   changeLayerStyle: (
     draftState: AdagucMapsState,
@@ -597,16 +638,22 @@ export const reducers = {
         layerId: string;
         style?: string;
         dimensions?: AdagucLayer['dimensions'];
+        // For each of the layer's dimensions, the other layers on the map
+        // whose same dimension has values in common with it (see
+        // findOverlappingDimensions) - those it's linked with by default.
+        overlappingDimensions?: Record<string, string[]>;
       };
     },
   ): AdagucMapsState => {
-    const { mapId, layerId, style, dimensions } = action.payload;
+    const { mapId, layerId, style, dimensions, overlappingDimensions } =
+      action.payload;
     const draftLayer = draftState.maps[mapId]?.layers.find(
       (l) => l.id === layerId,
     );
     if (!draftLayer) {
       return draftState;
     }
+    const isFirstInitialization = !draftLayer.isReady;
     draftLayer.isReady = true;
     if (dimensions?.length) {
       // `linked` is the user's own choice (the link checkbox in front of
@@ -622,6 +669,16 @@ export const reducers = {
     }
     if (style) {
       draftLayer.style = style;
+    }
+    // Only when the layer is first added - this runs again whenever its
+    // map layer is remounted (e.g. when an animation starts), by when the
+    // user may have unlinked what was linked here.
+    if (isFirstInitialization && overlappingDimensions) {
+      linkOverlappingDimensions(
+        draftState.maps[mapId].layers,
+        draftLayer,
+        overlappingDimensions,
+      );
     }
     return draftState;
   },

@@ -7,6 +7,7 @@ import {
   MenuItem,
   Select,
   Tooltip,
+  Typography,
 } from '@mui/material';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
@@ -17,6 +18,8 @@ import {
   useQueryGetWMSLayers,
   useQueryGetWMSLayersTree,
 } from '@opengeoweb/webmap-react';
+import { matchesFilter } from '../../utils/matchesFilter';
+import MenuFilterField from '../WMSComponents/MenuFilterField';
 
 interface WMSLayerSelectorProps {
   layerName: string;
@@ -59,6 +62,36 @@ const MakeTree = ({
   );
 };
 
+// The part of the tree that matches the filter: the layers and groups
+// whose title or name does (a group with everything in it), and the groups
+// leading to them. The root - the service itself - always stays.
+const filterLayerTree = (tree: LayerTree, filter: string): LayerTree => {
+  const filterNode = (node: LayerTree): LayerTree | null => {
+    if (matchesFilter(filter, `${node.title} ${node.name ?? ''}`)) {
+      return node;
+    }
+    const children = node.children
+      .map(filterNode)
+      .filter((child): child is LayerTree => child !== null);
+    return children.length > 0 ? { ...node, children } : null;
+  };
+  return {
+    ...tree,
+    children: tree.children
+      .map(filterNode)
+      .filter((child): child is LayerTree => child !== null),
+  };
+};
+
+// The item ids MakeTree gives the groups in a tree.
+const getGroupIds = (tree: LayerTree): string[] => {
+  if (tree.children.length === 0) {
+    return [];
+  }
+  const id = tree.name || tree.title;
+  return [...(id ? [id] : []), ...tree.children.flatMap(getGroupIds)];
+};
+
 const WMSLayerSelector = ({
   layerName,
   serviceUrl,
@@ -68,6 +101,11 @@ const WMSLayerSelector = ({
   const layers = useQueryGetWMSLayers(serviceUrl);
   const [expandedItems, setExpandedItems] = React.useState<string[]>([]);
   const [menuOpen, setMenuOpen] = React.useState<boolean>(false);
+  // Typed into the field at the top of the open menu; empty again each
+  // time it opens.
+  const [filter, setFilter] = React.useState('');
+  const isFiltering = filter.trim().length > 0;
+  const shownTree = tree && isFiltering ? filterLayerTree(tree, filter) : tree;
 
   const handleSelectedItemsChange = (
     _event: React.SyntheticEvent | null,
@@ -135,10 +173,14 @@ const WMSLayerSelector = ({
           open={menuOpen}
           onOpen={() => {
             setMenuOpen(true);
+            setFilter('');
           }}
           onClose={() => {
             setMenuOpen(false);
+            setFilter('');
           }}
+          // The filter field takes focus, rather than the selected layer.
+          MenuProps={{ autoFocus: false }}
           renderValue={() =>
             currentIndex !== -1
               ? `(${currentIndex + 1}/${layers.length}) ${selectedLayer?.title ?? layerName}`
@@ -152,14 +194,34 @@ const WMSLayerSelector = ({
           >
             {selectedLayer?.title}
           </MenuItem>
-          <SimpleTreeView
-            selectedItems={layerName}
-            expandedItems={expandedItems}
-            onSelectedItemsChange={handleSelectedItemsChange}
-            onExpandedItemsChange={handleExpandedItemsChange}
-          >
-            <MakeTree tree={tree} />
-          </SimpleTreeView>
+          <MenuFilterField
+            label="Filter layers"
+            value={filter}
+            onChange={setFilter}
+          />
+          {isFiltering && shownTree?.children.length === 0 ? (
+            <Typography
+              variant="body2"
+              color="text.secondary"
+              sx={{ px: 2, py: 1 }}
+            >
+              No layers match &quot;{filter}&quot;.
+            </Typography>
+          ) : (
+            <SimpleTreeView
+              selectedItems={layerName}
+              // Every group that's left open, while filtering.
+              expandedItems={
+                isFiltering && shownTree
+                  ? getGroupIds(shownTree)
+                  : expandedItems
+              }
+              onSelectedItemsChange={handleSelectedItemsChange}
+              onExpandedItemsChange={handleExpandedItemsChange}
+            >
+              <MakeTree tree={shownTree} />
+            </SimpleTreeView>
+          )}
         </Select>
       </FormControl>
       <Tooltip title="Previous layer">

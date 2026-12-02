@@ -1,9 +1,10 @@
 import * as React from 'react';
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { get as getOlProjection } from 'ol/proj';
 import Projection from 'ol/proj/Projection';
 import { MAP_ID } from '../store/mapId';
 import { emptyMap, renderWithStore } from '../testUtils/renderWithStore';
+import { DEFAULT_BASE_LAYERS } from '../utils/baseLayerPresets';
 import PredefinedAreasDialog from './PredefinedAreasDialog';
 
 const fakeProjection = {} as Projection;
@@ -45,6 +46,42 @@ describe('PredefinedAreasDialog', () => {
     ).toBeInTheDocument();
   });
 
+  it('groups the areas into sections', () => {
+    renderDialog();
+
+    const section = (title: string): HTMLElement => {
+      const element = screen
+        .getByRole('heading', { name: title })
+        .closest('section');
+      if (!element) {
+        throw new Error(`no ${title} section`);
+      }
+      return element;
+    };
+    expect(
+      within(section('Polar'))
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label')),
+    ).toEqual([
+      'Northern Hemisphere',
+      'Southern Hemisphere',
+      'Europe North Pole',
+    ]);
+    expect(
+      within(section('Satellite')).getByRole('button', {
+        name: 'Satellite view - Meteosat 0°',
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("names each area's projection under its title", () => {
+    renderDialog();
+
+    expect(
+      screen.getByText('· Amersfoort / RD New', { exact: false }),
+    ).toBeInTheDocument();
+  });
+
   it("shows each tile's srs id under its thumbnail", () => {
     renderDialog();
 
@@ -70,6 +107,40 @@ describe('PredefinedAreasDialog', () => {
       requestId: expect.any(Number),
     });
     expect(onDialogOpen).toHaveBeenCalledWith(false);
+  });
+
+  it('switches on the base map a preset comes with, in place of the other base maps, leaving overlays alone', () => {
+    const { store } = renderWithStore(
+      <PredefinedAreasDialog isDialogOpen onDialogOpen={vi.fn()} />,
+      { [MAP_ID]: emptyMap() },
+      DEFAULT_BASE_LAYERS,
+    );
+    const enabledIds = () =>
+      store
+        .getState()
+        .viewer.baseLayers.filter((baseLayer) => baseLayer.enabled)
+        .map((baseLayer) => baseLayer.id);
+    expect(enabledIds()).toEqual([
+      'baselayer-worldmap-light-grey-canvas',
+      'overlay-countryborders',
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'World Mercator' }));
+    // Comes with none: unchanged.
+    expect(enabledIds()).toEqual([
+      'baselayer-worldmap-light-grey-canvas',
+      'overlay-countryborders',
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Openstreetmap' }));
+
+    expect(enabledIds()).toEqual([
+      'baselayer-openstreetmap',
+      'overlay-countryborders',
+    ]);
+    expect(store.getState().viewer.maps[MAP_ID].viewCommand).toMatchObject({
+      srs: 'EPSG:3857',
+    });
   });
 
   it('disables a preset whose srs has no registered projection, instead of letting it crash the map view', () => {

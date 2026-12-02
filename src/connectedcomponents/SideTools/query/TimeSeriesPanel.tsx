@@ -256,7 +256,8 @@ const fetchTimeSeries = (
           : undefined;
       if (retryUrl) {
         return parseServiceResponse(
-          await fetchText(retryUrl),
+          // Timed under the original url, whose result this then is.
+          await fetchText(retryUrl, url),
           parseTimeSeriesResponse,
         );
       }
@@ -755,6 +756,7 @@ const TimeSeriesPanel = ({
             key={layer.id}
             layer={layer}
             subTab="TimeSeries"
+            requestUrl={debouncedUrlByLayerId[layer.id]}
             caption={
               <>
                 {query.data?.units && <span>({query.data.units})</span>}

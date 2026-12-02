@@ -78,3 +78,49 @@ export const CountdownRing = ({
     </Box>
   );
 };
+
+// The same pie, filled to `fraction` (0 to 1) rather than counting down by
+// itself: for progress something else reports step by step, like an
+// animation's frames.
+export const ProgressRing = ({
+  fraction,
+}: {
+  fraction: number;
+}): React.ReactElement => (
+  <Box
+    component="svg"
+    viewBox="0 0 32 32"
+    aria-hidden
+    sx={{
+      position: 'absolute',
+      inset: 0,
+      width: '100%',
+      height: '100%',
+      transform: 'rotate(-90deg)',
+      pointerEvents: 'none',
+    }}
+  >
+    <Box
+      component="circle"
+      data-testid="progress-ring"
+      cx={16}
+      cy={16}
+      r={WEDGE_RADIUS}
+      fill="none"
+      strokeWidth={PIE_RADIUS}
+      strokeDasharray={WEDGE_CIRCUMFERENCE}
+      strokeDashoffset={
+        WEDGE_CIRCUMFERENCE * (1 - Math.min(1, Math.max(0, fraction)))
+      }
+      sx={{ stroke: awbColors.accentLight, strokeOpacity: 0.6 }}
+    />
+    <circle
+      cx={16}
+      cy={16}
+      r={PIE_RADIUS + 1}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+    />
+  </Box>
+);

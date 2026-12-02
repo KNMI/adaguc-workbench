@@ -82,6 +82,18 @@ export const DEFAULT_BASE_LAYERS: AdagucBaseLayer[] = [
     layerType: LayerType.baseLayer,
     enabled: false,
   },
+  // KNMI's app background: land, sea and borders in muted blues, for
+  // Europe only. A WMS layer rather than tiles, so unlike the base maps
+  // above it shows in any projection (RD New, polar, ...).
+  {
+    id: 'baselayer-knmi-app-background',
+    name: 'knmi_app_background',
+    title: 'KNMI app background (Europe)',
+    format: 'image/webp',
+    service: 'https://geoservices.knmi.nl/adagucserver?dataset=baselayers&',
+    layerType: LayerType.baseLayer,
+    enabled: false,
+  },
   {
     id: 'overlay-countryborders',
     name: 'countryborders',

@@ -3,20 +3,26 @@ import * as React from 'react';
 import { Style } from '@opengeoweb/webmap';
 import { AutoUpdateActive, AutoUpdateInActive } from '@opengeoweb/theme';
 import { getWMLayer } from '../../utils/getWMLayer';
+import { getLastGetMapUrl } from '../../utils/getLastGetMapUrl';
 import { openLayersGetMapImageStore } from '@opengeoweb/webmap-react';
 import {
   Box,
   Card,
   CardContent,
   CardHeader,
+  Collapse,
   IconButton,
   Slider,
+  Snackbar,
   Stack,
   Tooltip,
   Typography,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import CloseIcon from '@mui/icons-material/Close';
+import JumpToNowIcon from '@mui/icons-material/AccessTime';
+import ExpandLessIcon from '@mui/icons-material/ExpandLess';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import PlayIcon from '@mui/icons-material/PlayArrow';
@@ -32,7 +38,7 @@ import CenterFocusStrongIcon from '@mui/icons-material/CenterFocusStrong';
 import WMSDimensionSlider from '../WMSComponents/WMSDimensionSlider';
 import WMSStyleSelector from '../WMSComponents/WMSStyleSelector';
 import WMSLayerSelector from './WMSLayerSelector';
-import { CountdownRing } from './CountdownRing';
+import { CountdownRing, ProgressRing } from './CountdownRing';
 import { AdagucLayer } from '../../store/types';
 import { CopyToClipBoard } from '../../connectedcomponents/CopyToClipBoard';
 import { getDatasetNameFromServiceUrl } from '../../utils/getDatasetNameFromServiceUrl';
@@ -77,6 +83,9 @@ export interface LayerComponentProps {
   // While auto-update is on: when its current check started, and how long
   // until the next - shown as a ring counting down behind its icon.
   autoUpdateCountdown?: { startedAt: number; durationMs: number };
+  // While animating: how far through its loop the animation is, 0 to 1 -
+  // shown as a pie around the Stop button, filling frame by frame.
+  animationProgress?: number;
 }
 export const LayerComponent = ({
   serviceUrl,
@@ -106,8 +115,13 @@ export const LayerComponent = ({
   autoUpdate,
   onToggleAutoUpdate,
   autoUpdateCountdown,
+  animationProgress,
 }: LayerComponentProps): React.ReactElement<LayerComponentProps> => {
   const [isRefreshing, setIsRefreshing] = React.useState(false);
+  // Collapsed, the card is just its header's title line: the rest stays
+  // mounted (hidden), so nothing in it starts over on expanding.
+  const [isCollapsed, setIsCollapsed] = React.useState(false);
+  const collapseLabel = isCollapsed ? 'Expand layer' : 'Collapse layer';
 
   // How long this layer's last GetMap image request took, in ms - set by
   // TimeawareImageSource whenever a map pan/zoom/update triggers a new
@@ -115,6 +129,11 @@ export const LayerComponent = ({
   // no event to hook into here - poll the already-tracked value instead.
   const [lastGetMapDurationMs, setLastGetMapDurationMs] = React.useState<
     number | undefined
+  >(undefined);
+  // Shown in a snackbar after clicking the duration, which copies the
+  // GetMap request.
+  const [getMapCopyMessage, setGetMapCopyMessage] = React.useState<
+    string | undefined
   >(undefined);
   React.useEffect(() => {
     const interval = setInterval(() => {
@@ -145,6 +164,12 @@ export const LayerComponent = ({
   // always what decides the result, and the warning reliably clears the
   // moment a request succeeds again after the server comes back up.
   const [hasImageLoadError, setHasImageLoadError] = React.useState(false);
+  // The url of the request that failed, while the last one did - copied
+  // from the duration button, to try it out (or read the server's error)
+  // directly. Its own url, not one rebuilt from the map's current state.
+  const [failedGetMapUrl, setFailedGetMapUrl] = React.useState<
+    string | undefined
+  >(undefined);
   React.useEffect(() => {
     setHasImageLoadError(
       layerHasImageLoadError(openLayersGetMapImageStore, getWMLayer(layer.id)),
@@ -157,6 +182,7 @@ export const LayerComponent = ({
         return;
       }
       setHasImageLoadError(image.hasError());
+      setFailedGetMapUrl(image.hasError() ? image.getSrc() : undefined);
     };
     openLayersGetMapImageStore.addImageEventCallback(
       handleImageEvent,
@@ -244,31 +270,68 @@ export const LayerComponent = ({
     </>
   );
 
+  // The right-hand end of the header, two columns wide: collapsing the card
+  // across the top, removing the layer under it on the right - collapsed,
+  // the header being one line, side by side. The collapse arrow stays put
+  // either way, over the left column.
   const cardActions = (
-    <Tooltip title="Remove this layer">
-      <IconButton
-        size="small"
-        aria-label="Remove layer"
-        onClick={() => {
-          removeLayer();
-        }}
-        sx={{
-          // Bleeds through the header's own padding (undone via the
-          // negative margin on .MuiCardHeader-action below) so this spans
-          // the header's full height edge-to-edge, rather than sitting as
-          // a smaller button centered within it.
-          height: '100%',
-          width: 32,
-          borderRadius: 0,
-          bgcolor: (theme) => alpha(theme.palette.error.main, 0.12),
-          '&:hover': {
-            bgcolor: (theme) => alpha(theme.palette.error.main, 0.24),
-          },
-        }}
-      >
-        <CloseIcon fontSize="small" />
-      </IconButton>
-    </Tooltip>
+    <Box
+      sx={{
+        display: 'grid',
+        gridTemplateColumns: '32px 32px',
+        gridTemplateRows: isCollapsed ? '1fr' : '36px 1fr',
+        height: '100%',
+      }}
+    >
+      <Tooltip title={collapseLabel}>
+        <IconButton
+          size="small"
+          aria-label={collapseLabel}
+          aria-expanded={!isCollapsed}
+          onClick={() => {
+            setIsCollapsed(!isCollapsed);
+          }}
+          sx={{
+            gridRow: 1,
+            gridColumn: isCollapsed ? 1 : '1 / span 2',
+            justifyContent: 'flex-start',
+            // Centres the (20px) icon in the left column.
+            pl: '6px',
+            borderRadius: 0,
+          }}
+        >
+          {isCollapsed ? (
+            <ExpandMoreIcon fontSize="small" />
+          ) : (
+            <ExpandLessIcon fontSize="small" />
+          )}
+        </IconButton>
+      </Tooltip>
+      <Tooltip title="Remove this layer">
+        <IconButton
+          size="small"
+          aria-label="Remove layer"
+          onClick={() => {
+            removeLayer();
+          }}
+          sx={{
+            // Bleeds through the header's own padding (undone via the
+            // negative margin on .MuiCardHeader-action below) so this spans
+            // the header's full height edge-to-edge, rather than sitting as
+            // a smaller button centered within it.
+            gridRow: isCollapsed ? 1 : 2,
+            gridColumn: 2,
+            borderRadius: 0,
+            bgcolor: (theme) => alpha(theme.palette.error.main, 0.12),
+            '&:hover': {
+              bgcolor: (theme) => alpha(theme.palette.error.main, 0.24),
+            },
+          }}
+        >
+          <CloseIcon fontSize="small" />
+        </IconButton>
+      </Tooltip>
+    </Box>
   );
 
   // Floats over the card's own top-right corner rather than sitting
@@ -329,7 +392,7 @@ export const LayerComponent = ({
       {errorBadge}
       <CardHeader
         title={cardTitle}
-        subheader={cardSubTitle}
+        subheader={<Collapse in={!isCollapsed}>{cardSubTitle}</Collapse>}
         action={cardActions}
         slotProps={{
           // Sizes go in sx: MUI 7's Typography no longer takes them as plain
@@ -370,275 +433,365 @@ export const LayerComponent = ({
           },
         }}
       />
-      <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
-        <Stack spacing={1}>
-          <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-            <CopyToClipBoard
-              info={`layer name (${layer?.name})`}
-              text={layer?.name}
-            />
-            <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-              <WMSLayerSelector
-                layerName={layer?.name}
-                serviceUrl={serviceUrl}
-                onSelectLayer={(layerName) => {
-                  onSelectLayer(layerName);
-                }}
+      <Collapse in={!isCollapsed}>
+        <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+          <Stack spacing={1}>
+            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+              <CopyToClipBoard
+                info={`layer name (${layer?.name})`}
+                text={layer?.name}
               />
-            </Box>
-          </Stack>
-          <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-            <CopyToClipBoard
-              info={`style name (${selectedStyleName}) for layer ${layer?.name}`}
-              text={selectedStyleName}
-            />
-            <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-              <WMSStyleSelector
-                styleName={selectedStyleName}
-                styles={styles}
-                onSelectStyle={(styleName) => {
-                  onSelectStyle(styleName);
-                }}
-              />
-            </Box>
-          </Stack>
-          {getWMLayer(layer?.id)?.dimensions.map((layerDimension) => {
-            const dimensionValue =
-              getDimensionValue(layerDimension.name) ??
-              layerDimension.currentValue;
-            return (
-              <Stack
-                key={`${layer.name}${layerDimension.name}${layerIndex}`}
-                direction="row"
-                spacing={0.5}
-                sx={{ alignItems: 'center' }}
-              >
-                <CopyToClipBoard
-                  info={`${layerDimension.name} value (${dimensionValue}) for layer ${layer?.name}`}
-                  text={dimensionValue}
+              <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+                <WMSLayerSelector
+                  layerName={layer?.name}
+                  serviceUrl={serviceUrl}
+                  onSelectLayer={(layerName) => {
+                    onSelectLayer(layerName);
+                  }}
                 />
-                <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-                  <WMSDimensionSlider
-                    // The time slider is set up anew for another model run's
-                    // time steps, so its position is looked up in those (see
-                    // useReferenceTimeSteps). Only that one: recreating the
-                    // reference_time slider too would cut off a drag of it,
-                    // as the run changes while it's being dragged.
-                    key={
-                      layerDimension.name === 'time'
-                        ? `time-${layer.timeStepsFor ?? ''}`
-                        : layerDimension.name
-                    }
-                    selectedDimensionValue={dimensionValue}
-                    layerId={layer?.id}
-                    onSelectDimensionValue={(value) => {
-                      setDimensionValue(layerDimension.name, value);
-                    }}
-                    dimensionName={layerDimension.name}
-                    linked={getDimensionLinked(layerDimension.name)}
-                    onToggleLinked={(linked) => {
-                      setDimensionLinked(layerDimension.name, linked);
-                    }}
+              </Box>
+            </Stack>
+            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+              <CopyToClipBoard
+                info={`style name (${selectedStyleName}) for layer ${layer?.name}`}
+                text={selectedStyleName}
+              />
+              <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+                <WMSStyleSelector
+                  styleName={selectedStyleName}
+                  styles={styles}
+                  onSelectStyle={(styleName) => {
+                    onSelectStyle(styleName);
+                  }}
+                />
+              </Box>
+            </Stack>
+            {getWMLayer(layer?.id)?.dimensions.map((layerDimension) => {
+              const dimensionValue =
+                getDimensionValue(layerDimension.name) ??
+                layerDimension.currentValue;
+              return (
+                <Stack
+                  key={`${layer.name}${layerDimension.name}${layerIndex}`}
+                  direction="row"
+                  spacing={0.5}
+                  sx={{ alignItems: 'center' }}
+                >
+                  <CopyToClipBoard
+                    info={`${layerDimension.name} value (${dimensionValue}) for layer ${layer?.name}`}
+                    text={dimensionValue}
                   />
-                </Box>
-              </Stack>
-            );
-          })}
-        </Stack>
-      </CardContent>
-      <Box
-        sx={{
-          ...barSx,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 0.25,
-          px: 1,
-          py: 0.5,
-          borderTop: '1px solid',
-          borderColor: 'divider',
-        }}
-      >
-        <Tooltip title="Layer settings">
-          <IconButton
-            size="small"
-            aria-label="Layer settings"
-            onClick={() => {
-              openLayerDetails(layer.id);
-            }}
-          >
-            <SettingsIcon fontSize="small" />
-          </IconButton>
-        </Tooltip>
-        <Tooltip title="Move layer up">
-          <span>
-            <IconButton
-              size="small"
-              aria-label="Move layer up"
-              disabled={!canMoveUp}
-              onClick={() => {
-                onMoveUp();
-              }}
-            >
-              <ArrowUpwardIcon fontSize="small" />
-            </IconButton>
-          </span>
-        </Tooltip>
-        <Tooltip title="Move layer down">
-          <span>
-            <IconButton
-              size="small"
-              aria-label="Move layer down"
-              disabled={!canMoveDown}
-              onClick={() => {
-                onMoveDown();
-              }}
-            >
-              <ArrowDownwardIcon fontSize="small" />
-            </IconButton>
-          </span>
-        </Tooltip>
-        <Tooltip title="Duplicate">
-          <IconButton
-            size="small"
-            aria-label="Duplicate layer"
-            onClick={() => {
-              onDuplicate();
-            }}
-          >
-            <DuplicateIcon fontSize="small" />
-          </IconButton>
-        </Tooltip>
-        <Tooltip title="Reload WMS capabilities for this layer">
-          <span>
-            <IconButton
-              size="small"
-              aria-label="Reload layer capabilities"
-              disabled={isRefreshing}
-              onClick={handleRefreshLayer}
-            >
-              <RefreshIcon fontSize="small" />
-            </IconButton>
-          </span>
-        </Tooltip>
-        <Tooltip
-          title={
-            autoUpdate
-              ? 'Auto-update is on: following the default time the server advertises, checked every 20 seconds - the pie fills up until the next check. Click to stop.'
-              : hasTimeDimension
-                ? 'Auto-update: jump to the default time the server advertises (usually the latest), and keep following it'
-                : 'Auto-update needs a layer with a time dimension'
-          }
+                  <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+                    <WMSDimensionSlider
+                      // The time slider is set up anew for another model run's
+                      // time steps, so its position is looked up in those (see
+                      // useReferenceTimeSteps). Only that one: recreating the
+                      // reference_time slider too would cut off a drag of it,
+                      // as the run changes while it's being dragged.
+                      key={
+                        layerDimension.name === 'time'
+                          ? `time-${layer.timeStepsFor ?? ''}`
+                          : layerDimension.name
+                      }
+                      selectedDimensionValue={dimensionValue}
+                      layerId={layer?.id}
+                      onSelectDimensionValue={(value) => {
+                        setDimensionValue(layerDimension.name, value);
+                      }}
+                      dimensionName={layerDimension.name}
+                      linked={getDimensionLinked(layerDimension.name)}
+                      onToggleLinked={(linked) => {
+                        setDimensionLinked(layerDimension.name, linked);
+                      }}
+                    />
+                  </Box>
+                </Stack>
+              );
+            })}
+          </Stack>
+        </CardContent>
+        <Box
+          sx={{
+            ...barSx,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 0.25,
+            px: 1,
+            py: 0.5,
+            borderTop: '1px solid',
+            borderColor: 'divider',
+          }}
         >
-          <span>
+          <Tooltip title="Layer settings">
             <IconButton
               size="small"
-              aria-label="Auto-update to the default time"
-              aria-pressed={autoUpdate}
-              disabled={!hasTimeDimension && !autoUpdate}
-              color={autoUpdate ? 'primary' : 'default'}
-              onClick={onToggleAutoUpdate}
+              aria-label="Layer settings"
+              onClick={() => {
+                openLayerDetails(layer.id);
+              }}
             >
-              {autoUpdate && autoUpdateCountdown && (
-                <CountdownRing
-                  key={autoUpdateCountdown.startedAt}
-                  startedAt={autoUpdateCountdown.startedAt}
-                  durationMs={autoUpdateCountdown.durationMs}
-                />
-              )}
-              {autoUpdate ? (
-                <AutoUpdateActive fontSize="small" />
+              <SettingsIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="Move layer up">
+            <span>
+              <IconButton
+                size="small"
+                aria-label="Move layer up"
+                disabled={!canMoveUp}
+                onClick={() => {
+                  onMoveUp();
+                }}
+              >
+                <ArrowUpwardIcon fontSize="small" />
+              </IconButton>
+            </span>
+          </Tooltip>
+          <Tooltip title="Move layer down">
+            <span>
+              <IconButton
+                size="small"
+                aria-label="Move layer down"
+                disabled={!canMoveDown}
+                onClick={() => {
+                  onMoveDown();
+                }}
+              >
+                <ArrowDownwardIcon fontSize="small" />
+              </IconButton>
+            </span>
+          </Tooltip>
+          <Tooltip title="Duplicate">
+            <IconButton
+              size="small"
+              aria-label="Duplicate layer"
+              onClick={() => {
+                onDuplicate();
+              }}
+            >
+              <DuplicateIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="Reload WMS capabilities for this layer">
+            <span>
+              <IconButton
+                size="small"
+                aria-label="Reload layer capabilities"
+                disabled={isRefreshing}
+                onClick={handleRefreshLayer}
+              >
+                <RefreshIcon fontSize="small" />
+              </IconButton>
+            </span>
+          </Tooltip>
+          <Tooltip
+            title={
+              hasTimeDimension
+                ? 'Jump to now: the time step nearest the current time'
+                : 'Jumping to now needs a layer with a time dimension'
+            }
+          >
+            <span>
+              <IconButton
+                size="small"
+                aria-label="Jump to now"
+                disabled={!hasTimeDimension}
+                onClick={() => {
+                  const timeDimension = getWMLayer(layer.id)?.getDimension(
+                    'time',
+                  );
+                  if (timeDimension) {
+                    setDimensionValue(
+                      'time',
+                      timeDimension.getClosestValue(
+                        new Date().toISOString(),
+                        true,
+                      ),
+                    );
+                  }
+                }}
+              >
+                <JumpToNowIcon fontSize="small" />
+              </IconButton>
+            </span>
+          </Tooltip>
+          <Tooltip
+            title={
+              failedGetMapUrl ? (
+                <>
+                  This layer&apos;s last GetMap request failed
+                  <br />
+                  Click to copy it to the clipboard, to try it yourself
+                </>
               ) : (
-                <AutoUpdateInActive fontSize="small" />
+                <>
+                  Duration of this layer&apos;s last GetMap request
+                  <br />
+                  Click to copy the request to the clipboard
+                </>
+              )
+            }
+          >
+            <Typography
+              component="button"
+              type="button"
+              variant="caption"
+              color={failedGetMapUrl ? 'warning.main' : 'text.secondary'}
+              aria-label="Copy this layer's last GetMap request"
+              onClick={() => {
+                const url = failedGetMapUrl ?? getLastGetMapUrl(layer.id);
+                if (!url) {
+                  setGetMapCopyMessage('No GetMap request made yet');
+                  return;
+                }
+                void navigator.clipboard.writeText(url).then(
+                  () =>
+                    setGetMapCopyMessage(
+                      failedGetMapUrl
+                        ? 'Copied the failed GetMap request \u2705'
+                        : 'Copied GetMap request \u2705',
+                    ),
+                  () =>
+                    setGetMapCopyMessage('Could not copy the GetMap request'),
+                );
+              }}
+              sx={{
+                px: 0.5,
+                whiteSpace: 'nowrap',
+                border: 'none',
+                background: 'none',
+                cursor: 'pointer',
+                font: 'inherit',
+                fontSize: (theme) => theme.typography.caption.fontSize,
+                borderRadius: 1,
+                '&:hover': { bgcolor: 'action.hover' },
+              }}
+            >
+              {failedGetMapUrl
+                ? 'failed'
+                : lastGetMapDurationMs !== undefined
+                  ? `${lastGetMapDurationMs} ms`
+                  : '--- ms'}
+            </Typography>
+          </Tooltip>
+          <Snackbar
+            open={getMapCopyMessage !== undefined}
+            autoHideDuration={2000}
+            onClose={() => setGetMapCopyMessage(undefined)}
+            message={getMapCopyMessage}
+          />
+          <Tooltip
+            title={
+              autoUpdate
+                ? 'Auto-update is on: following the default time the server advertises, checked every 20 seconds - the pie fills up until the next check. Click to stop.'
+                : hasTimeDimension
+                  ? 'Auto-update: jump to the default time the server advertises (usually the latest), and keep following it'
+                  : 'Auto-update needs a layer with a time dimension'
+            }
+          >
+            <span>
+              <IconButton
+                size="small"
+                aria-label="Auto-update to the default time"
+                aria-pressed={autoUpdate}
+                disabled={!hasTimeDimension && !autoUpdate}
+                color={autoUpdate ? 'primary' : 'default'}
+                onClick={onToggleAutoUpdate}
+              >
+                {autoUpdate && autoUpdateCountdown && (
+                  <CountdownRing
+                    key={autoUpdateCountdown.startedAt}
+                    startedAt={autoUpdateCountdown.startedAt}
+                    durationMs={autoUpdateCountdown.durationMs}
+                  />
+                )}
+                {autoUpdate ? (
+                  <AutoUpdateActive fontSize="small" />
+                ) : (
+                  <AutoUpdateInActive fontSize="small" />
+                )}
+              </IconButton>
+            </span>
+          </Tooltip>
+          <Tooltip title="Play animation based on this layer">
+            <IconButton
+              size="small"
+              aria-label={
+                isAnimating ? 'Stop layer animation' : 'Play layer animation'
+              }
+              onClick={() => {
+                layerToggleAnimation();
+              }}
+            >
+              {isAnimating && animationProgress !== undefined && (
+                <ProgressRing fraction={animationProgress} />
+              )}
+              {isAnimating ? (
+                <StopIcon fontSize="small" />
+              ) : (
+                <PlayIcon fontSize="small" />
               )}
             </IconButton>
-          </span>
-        </Tooltip>
-        <Tooltip title="Duration of this layer's last GetMap request">
-          <Typography
-            variant="caption"
-            color="text.secondary"
-            sx={{ px: 0.5, whiteSpace: 'nowrap' }}
-          >
-            {lastGetMapDurationMs !== undefined
-              ? `${lastGetMapDurationMs} ms`
-              : '--- ms'}
-          </Typography>
-        </Tooltip>
-        <Tooltip title="Play animation based on this layer">
-          <IconButton
-            size="small"
-            aria-label={
-              isAnimating ? 'Stop layer animation' : 'Play layer animation'
-            }
-            onClick={() => {
-              layerToggleAnimation();
-            }}
-          >
-            {isAnimating ? (
-              <StopIcon fontSize="small" />
-            ) : (
-              <PlayIcon fontSize="small" />
-            )}
-          </IconButton>
-        </Tooltip>
-        <Tooltip title="Change opacity of this layer">
-          <Slider
-            // From redux, like the map itself (see ReduxMapLayer) - not
-            // `|| 1`, which showed (and drew) a layer at 0% as fully opaque.
-            value={(layer?.opacity ?? 1) * 100}
-            aria-label="Layer opacity"
-            sx={{ flexGrow: 1, mx: 1.5 }}
-            onChange={(e, value: number) => {
-              const opacity = value / 100;
-              // Kept in sync too, for anything reading the WMLayer itself.
-              const target = getWMLayer(layer?.id);
-              if (target) {
-                target.opacity = opacity;
-              }
-              onChangeOpacity(opacity);
-            }}
-            size="small"
-            min={0}
-            max={100}
-            orientation="horizontal"
-          />
-        </Tooltip>
-        <Tooltip title="Enable/disable layer">
-          <IconButton
-            size="small"
-            // Read from redux, which is also what decides whether the map
-            // draws the layer: the WMLayer in opengeoweb's registry can be
-            // replaced by a fresh (always enabled) one, e.g. for a layer a
-            // permalink restores as disabled.
-            aria-label={layer?.enabled ? 'Disable layer' : 'Enable layer'}
-            onClick={() => {
-              const enabled = !layer?.enabled;
-              const target = getWMLayer(layer?.id);
-              if (target) {
-                target.enabled = enabled;
-              }
-              onChangeLayerEnabled(enabled);
-            }}
-          >
-            {layer?.enabled ? (
-              <VisibilityIcon fontSize="small" />
-            ) : (
-              <VisibilityOffIcon fontSize="small" />
-            )}
-          </IconButton>
-        </Tooltip>
-        <Tooltip title="Zoom to extent of this layer">
-          <IconButton
-            size="small"
-            aria-label="Zoom to layer extent"
-            onClick={() => {
-              zoomToLayer();
-            }}
-          >
-            <CenterFocusStrongIcon fontSize="small" />
-          </IconButton>
-        </Tooltip>
-      </Box>
+          </Tooltip>
+          <Tooltip title="Change opacity of this layer">
+            <Slider
+              // From redux, like the map itself (see ReduxMapLayer) - not
+              // `|| 1`, which showed (and drew) a layer at 0% as fully opaque.
+              value={(layer?.opacity ?? 1) * 100}
+              aria-label="Layer opacity"
+              sx={{ flexGrow: 1, mx: 1.5 }}
+              onChange={(e, value: number) => {
+                const opacity = value / 100;
+                // Kept in sync too, for anything reading the WMLayer itself.
+                const target = getWMLayer(layer?.id);
+                if (target) {
+                  target.opacity = opacity;
+                }
+                onChangeOpacity(opacity);
+              }}
+              size="small"
+              min={0}
+              max={100}
+              orientation="horizontal"
+            />
+          </Tooltip>
+          <Tooltip title="Enable/disable layer">
+            <IconButton
+              size="small"
+              // Read from redux, which is also what decides whether the map
+              // draws the layer: the WMLayer in opengeoweb's registry can be
+              // replaced by a fresh (always enabled) one, e.g. for a layer a
+              // permalink restores as disabled.
+              aria-label={layer?.enabled ? 'Disable layer' : 'Enable layer'}
+              onClick={() => {
+                const enabled = !layer?.enabled;
+                const target = getWMLayer(layer?.id);
+                if (target) {
+                  target.enabled = enabled;
+                }
+                onChangeLayerEnabled(enabled);
+              }}
+            >
+              {layer?.enabled ? (
+                <VisibilityIcon fontSize="small" />
+              ) : (
+                <VisibilityOffIcon fontSize="small" />
+              )}
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="Zoom to extent of this layer">
+            <IconButton
+              size="small"
+              aria-label="Zoom to layer extent"
+              onClick={() => {
+                zoomToLayer();
+              }}
+            >
+              <CenterFocusStrongIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </Box>
+      </Collapse>
     </Card>
   );
 };

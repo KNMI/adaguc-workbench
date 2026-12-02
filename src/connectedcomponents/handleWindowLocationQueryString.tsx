@@ -1,5 +1,9 @@
-import { Bbox } from '@opengeoweb/webmap';
 import { getWMLayer } from '../utils/getWMLayer';
+import {
+  PermalinkLayer,
+  parseBbox,
+  parsePermalinkLayers,
+} from '../utils/permalinkView';
 import { AppThunkDispatch, actions } from '../store/store';
 import { thunks } from '../store/thunks';
 import { AdagucBaseLayer, AdagucMap } from '../store/types';
@@ -20,30 +24,8 @@ import {
 
 const URLEncode = (value: string): string => encodeURIComponent(value);
 
-// Parses the "left,bottom,right,top" string makePermaLink produces, into a
-// plain Bbox object. Deliberately not a WMBBOX instance: its bound methods
-// make it a class instance rather than a plain object, which Redux (and
-// the Redux DevTools extension, which structured-clones every dispatched
-// action) can't serialize - that clone failure stops the dispatch dead, so
-// none of the code after it (adding the layers from the same URL) runs.
-const parseBbox = (value: string): Bbox | undefined => {
-  const parts = value.split(',').map(Number);
-  if (parts.length !== 4 || parts.some((part) => Number.isNaN(part))) {
-    return undefined;
-  }
-  const [left, bottom, right, top] = parts;
-  return { left, bottom, right, top };
-};
-
 const addLayers = async (
-  layerList: {
-    name: string;
-    service: string;
-    enabled: boolean;
-    style: string;
-    opacity: number;
-    format: string;
-  }[],
+  layerList: PermalinkLayer[],
   mapId: string,
   dispatch: AppThunkDispatch,
 ) => {
@@ -70,15 +52,20 @@ const addLayers = async (
     resolve();
   });
 };
-export const handleWindowLocationQueryString = (
+// Sets the map up as a permalink's query string (see makePermaLink)
+// describes it. With replaceLayers, the layers it names take the place of
+// those on the map; otherwise they're added to them (opening the app,
+// whose map starts out empty).
+export const applyPermalink = (
   mapId: string,
   dispatch: AppThunkDispatch,
+  search: string,
+  { replaceLayers = false }: { replaceLayers?: boolean } = {},
 ) => {
-  const lowerCaseUrlParams = new URLSearchParams(window.location.search);
+  const lowerCaseUrlParams = new URLSearchParams(search);
 
   const srs = lowerCaseUrlParams.get('srs');
-  const bbox = lowerCaseUrlParams.get('bbox');
-  const parsedBbox = bbox && parseBbox(bbox);
+  const parsedBbox = parseBbox(lowerCaseUrlParams.get('bbox'));
   if (srs && parsedBbox) {
     dispatch(actions.requestSetProjection({ mapId, srs, bbox: parsedBbox }));
   }
@@ -95,55 +82,43 @@ export const handleWindowLocationQueryString = (
     dispatch(actions.setPanelExpanded({ panel, expanded: false }));
   });
 
-  const services = lowerCaseUrlParams.get('service')?.split(',');
-  const layers = lowerCaseUrlParams.get('layer')?.split(',');
+  const layerList = parsePermalinkLayers(lowerCaseUrlParams);
 
-  if (layers && services && layers.length > 0) {
-    // A malformed entry is skipped rather than passed on as null, which
-    // used to make addLayers throw and stop adding any of the others.
+  if (layerList.length > 0) {
+    if (replaceLayers) {
+      dispatch(actions.removeAllLayers({ mapId }));
+    }
     // Which `layer` entry each added layer came from, in map order - the
     // layerdims/animate parameters refer to layers by that entry's
     // position, which a skipped entry shifts.
-    const urlIndexes: number[] = [];
-    const layerList = layers.flatMap((layer, urlIndex) => {
-      const layerProps = layer?.split('$');
-      if (layerProps && layerProps.length === 6) {
-        const layerName = layerProps[0];
-        const layerFormat = layerProps[1];
-        const layerEnabled = layerProps[2] !== 'false';
-        const layerStyle = layerProps[3];
-        const parsedOpacity = parseFloat(layerProps[4]);
-        // A missing/garbled value falls back to fully opaque, but a real
-        // 0 stays 0.
-        const layerOpacity = Number.isFinite(parsedOpacity) ? parsedOpacity : 1;
-        const layerServiceIndex = parseInt(`${layerProps[5]}`, 10);
-        if (layerServiceIndex < services.length) {
-          urlIndexes.push(urlIndex);
-          return [
-            {
-              name: layerName,
-              service: services[layerServiceIndex],
-              enabled: layerEnabled,
-              style: layerStyle,
-              opacity: layerOpacity,
-              format: layerFormat,
-            },
-          ];
-        }
-      }
-      return [];
-    });
+    const urlIndexes = layerList.map((layer) => layer.urlIndex);
     const toLayerIndex = (urlIndex: number): number | undefined => {
       const layerIndex = urlIndexes.indexOf(urlIndex);
       return layerIndex === -1 ? undefined : layerIndex;
     };
-    void addLayers(layerList, mapId, dispatch).then(() => {
+    void addLayers([...layerList], mapId, dispatch).then(() => {
       const layerDimensions = parseLayerDimensions(
         lowerCaseUrlParams.get('layerdims'),
       );
       if (layerDimensions.length > 0) {
-        // Every layer's own values first - nothing is linked yet at this
-        // point, so each of these only changes its own layer.
+        // Everything unlinked first, so each value below only changes its
+        // own layer - and with the permalink's choice set explicitly,
+        // linking overlapping dimensions by default (see initializeLayer)
+        // leaves these alone, whether it already happened or is still to.
+        layerDimensions.forEach(({ layerIndex, name }) => {
+          const mapLayerIndex = toLayerIndex(layerIndex);
+          if (mapLayerIndex !== undefined) {
+            dispatch(
+              actions.setLayerDimensionLinked({
+                mapId,
+                layerIndex: mapLayerIndex,
+                dimensionName: name,
+                linked: false,
+              }),
+            );
+          }
+        });
+        // Every layer's own values next...
         layerDimensions.forEach(({ layerIndex, name, value }) => {
           const mapLayerIndex = toLayerIndex(layerIndex);
           if (mapLayerIndex !== undefined) {
@@ -157,6 +132,7 @@ export const handleWindowLocationQueryString = (
             );
           }
         });
+        // ...then linking those that were.
         layerDimensions
           .filter(({ linked }) => linked)
           .forEach(({ layerIndex, name }) => {
@@ -226,6 +202,13 @@ export const handleWindowLocationQueryString = (
       );
     });
   }
+};
+
+export const handleWindowLocationQueryString = (
+  mapId: string,
+  dispatch: AppThunkDispatch,
+) => {
+  applyPermalink(mapId, dispatch, window.location.search);
 };
 
 export const makePermaLink = (

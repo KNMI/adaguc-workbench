@@ -87,6 +87,25 @@ export const projections: Record<string, ProjectionInfo> = {
     // OpenLayers can't tell the map's scale, and draws nothing at all.
     proj4: '+proj=stere +ellps=WGS84 +lat_0=90 +lon_0=0 +units=m +no_defs',
   },
+  // Not an EPSG code: the EPSG registry has none for a geostationary
+  // satellite's view (GDAL lists the projection as having no EPSG code), so
+  // this one is made up, next to adaguc-server's own EPSG:40000. A server
+  // only serves it once its config defines this same id, e.g.
+  //   <Projection id="EPSG:40001" proj4="(the proj4 string below)"/>
+  'EPSG:40001': {
+    name: 'Geostationary satellite view -- Meteosat 0°, as seen from 0°E',
+    // The CGMS/EUMETSAT Meteosat geometry: the satellite 35,785,831 m above
+    // the equator at 0°E, scanning with y as its sweep axis, over the
+    // ellipsoid its images are navigated on (not WGS84).
+    proj4:
+      '+proj=geos +lon_0=0 +h=35785831 +a=6378169 +b=6356583.8 +sweep=y +units=m +no_defs',
+    // The visible disk's edge. Everything outside it - the corners of this
+    // square included - is space, with no lon/lat at all.
+    extent: [
+      -5434201.135187701, -5416090.557114092, 5434201.135187701,
+      5416090.557114092,
+    ],
+  },
   'EPSG:4258': {
     name: 'ETRS89',
     // epsg.io, plus its latitude-first axis order.

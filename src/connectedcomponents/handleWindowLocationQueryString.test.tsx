@@ -141,7 +141,22 @@ describe('handleWindowLocationQueryString', () => {
 
     const dispatched = await dispatchedActionsFor();
 
+    // Unlinked first - also undoing any link made by default, see
+    // initializeLayer - so each value only goes to its own layer, and
+    // linked again only after.
     expect(dispatched).toEqual([
+      actions.setLayerDimensionLinked({
+        mapId,
+        layerIndex: 0,
+        dimensionName: 'time',
+        linked: false,
+      }),
+      actions.setLayerDimensionLinked({
+        mapId,
+        layerIndex: 1,
+        dimensionName: 'time',
+        linked: false,
+      }),
       actions.changeLayerDimension({
         mapId,
         layerIndex: 0,
@@ -251,6 +266,12 @@ describe('handleWindowLocationQueryString', () => {
 
     // Entry 1 in the url is the first (and only) layer actually added.
     expect(dispatched).toEqual([
+      actions.setLayerDimensionLinked({
+        mapId,
+        layerIndex: 0,
+        dimensionName: 'time',
+        linked: false,
+      }),
       actions.changeLayerDimension({
         mapId,
         layerIndex: 0,
@@ -270,6 +291,12 @@ describe('handleWindowLocationQueryString', () => {
 
     // Last, so the time set before it doesn't switch it off again.
     expect(dispatched).toEqual([
+      actions.setLayerDimensionLinked({
+        mapId,
+        layerIndex: 1,
+        dimensionName: 'time',
+        linked: false,
+      }),
       actions.changeLayerDimension({
         mapId,
         layerIndex: 1,

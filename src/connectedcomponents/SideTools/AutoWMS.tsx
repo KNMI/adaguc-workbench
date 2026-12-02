@@ -13,6 +13,7 @@ import {
 } from '@mui/material';
 import { keyframes } from '@emotion/react';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
+import LinkIcon from '@mui/icons-material/Link';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { alpha } from '@mui/material/styles';
 import { useQueryClient } from '@tanstack/react-query';
@@ -23,7 +24,9 @@ import AutoWMSLayerList from './autowms/AutoWMSLayerList';
 import {
   AutoWMSItem,
   autoWMSListingKey,
+  capabilitiesUrl,
   isWMSService,
+  listingUrl,
   useAutoWMSListing,
   useWMSServiceContents,
   wmsServiceKey,
@@ -350,6 +353,15 @@ const AutoWMS = ({
   };
 
   const showsExplorerList = currentLeaf.length === 0 && layers.length === 0;
+  // The request behind what's listed - the same one Refresh reloads: an
+  // open dataset's (or a directly entered WMS url's) GetCapabilities, or
+  // else the folder's getfiles listing. Nothing while nothing is fetched
+  // (no service yet, or a dataset without an ADAGUC WMS url).
+  const currentRequestUrl = ogcWMSService
+    ? capabilitiesUrl(ogcWMSService)
+    : currentLeaf.length === 0 && listing.isEnabled
+      ? listingUrl(autoWMSService, path)
+      : undefined;
   // The folder listing's own error while it's what's shown, else the
   // service's (a directly entered WMS url's) one.
   const explorerError = ogcWMSService ? wms.error : listing.error;
@@ -395,6 +407,20 @@ const AutoWMS = ({
                 <ArrowUpwardIcon fontSize="small" />
               </IconButton>
             </Tooltip>
+            {currentRequestUrl && (
+              <Tooltip title={`Open request: ${currentRequestUrl}`}>
+                <IconButton
+                  size="small"
+                  aria-label="Open request in new tab"
+                  component="a"
+                  href={currentRequestUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <LinkIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            )}
             <Tooltip title="Refresh">
               <IconButton
                 size="small"

@@ -17,6 +17,11 @@ vi.mock('@opengeoweb/webmap', () => ({
   getWMLayerById: vi.fn(),
 }));
 
+const mockGetLastGetMapUrl = vi.fn<() => string | undefined>();
+vi.mock('../../utils/getLastGetMapUrl', () => ({
+  getLastGetMapUrl: () => mockGetLastGetMapUrl(),
+}));
+
 // A minimal working stand-in for WMImageStore's own event registry (see
 // addImageEventCallback/removeEventCallback), so tests can fire a load
 // event the same way a real completed GetMap request would, rather than
@@ -181,6 +186,49 @@ describe('LayerComponent', () => {
       />,
     );
     expect(screen.queryByTestId('countdown-ring')).not.toBeInTheDocument();
+  });
+
+  it('collapses to just its title, and expands again, keeping what it hid', async () => {
+    mockGetWMLayerById.mockReturnValue({
+      title: 'Air pressure',
+      dimensions: [],
+      getDimension: () => undefined,
+    } as unknown as WMLayer);
+    render(
+      <LayerComponent
+        {...requiredProps}
+        serviceUrl="https://geoservices.knmi.nl/adagucserver?dataset=RADAR&"
+        layer={baseLayer}
+      />,
+    );
+    const hidden = () => [
+      screen.getByText('RADAR'),
+      // By label: a hidden element has no accessible name to find by role.
+      screen.getByLabelText('Layer settings'),
+    ];
+    hidden().forEach((element) => {
+      expect(element).toBeVisible();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse layer' }));
+
+    await waitFor(() => {
+      hidden().forEach((element) => {
+        expect(element).not.toBeVisible();
+      });
+    });
+    expect(screen.getByText('Layer Air pressure')).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Expand layer' }),
+    ).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand layer' }));
+
+    await waitFor(() => {
+      hidden().forEach((element) => {
+        expect(element).toBeVisible();
+      });
+    });
   });
 
   it('shows the error icon with a tooltip when the layer has an error', () => {
@@ -711,5 +759,182 @@ describe('LayerComponent', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("copies the layer's last GetMap request when its duration is clicked", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    mockGetLastGetMapUrl.mockReturnValue(
+      'https://example.com/wms?REQUEST=GetMap&LAYERS=radar',
+    );
+    render(<LayerComponent {...requiredProps} layer={baseLayer} />);
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: "Copy this layer's last GetMap request",
+      }),
+    );
+
+    expect(writeText).toHaveBeenCalledWith(
+      'https://example.com/wms?REQUEST=GetMap&LAYERS=radar',
+    );
+    expect(
+      await screen.findByText('Copied GetMap request \u2705'),
+    ).toBeInTheDocument();
+  });
+
+  it('says when the last GetMap request failed, and copies that request itself, until one succeeds again', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    mockGetLastGetMapUrl.mockReturnValue(
+      'http://localhost:8080/adagucserver?REQUEST=GetMap&rebuilt',
+    );
+    mockGetLoadDurationForId.mockReturnValue(120);
+    mockGetWMLayerById.mockReturnValue({
+      getmapURL: 'http://localhost:8080/adagucserver?',
+      name: 'air_pressure_msl',
+      dimensions: [],
+      getDimension: () => undefined,
+    } as unknown as WMLayer);
+    render(<LayerComponent {...requiredProps} layer={baseLayer} />);
+    const failedUrl =
+      'http://localhost:8080/adagucserver?SERVICE=WMS&LAYERS=air_pressure_msl&TIME=2026-12-02T16:00:00Z';
+    const button = () =>
+      screen.getByRole('button', {
+        name: "Copy this layer's last GetMap request",
+      });
+
+    act(() => {
+      fireImageEvent({ getSrc: () => failedUrl, hasError: () => true });
+    });
+
+    expect(button()).toHaveTextContent('failed');
+    fireEvent.click(button());
+    expect(writeText).toHaveBeenCalledWith(failedUrl);
+    expect(
+      await screen.findByText('Copied the failed GetMap request \u2705'),
+    ).toBeInTheDocument();
+
+    act(() => {
+      fireImageEvent({ getSrc: () => failedUrl, hasError: () => false });
+    });
+    await waitFor(() => {
+      expect(button()).toHaveTextContent('120 ms');
+    });
+    fireEvent.click(button());
+    expect(writeText).toHaveBeenLastCalledWith(
+      'http://localhost:8080/adagucserver?REQUEST=GetMap&rebuilt',
+    );
+  });
+
+  it('jumps the time to the step nearest now, for a layer with a time dimension', () => {
+    const getClosestValue = vi.fn(() => '2026-12-02T16:00:00Z');
+    mockGetWMLayerById.mockReturnValue({
+      dimensions: [],
+      getDimension: (name: string) =>
+        name === 'time' ? { getClosestValue } : undefined,
+    } as unknown as WMLayer);
+    const setDimensionValue = vi.fn();
+    render(
+      <LayerComponent
+        {...requiredProps}
+        layer={baseLayer}
+        setDimensionValue={setDimensionValue}
+      />,
+    );
+    const before = Date.now();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Jump to now' }));
+
+    const [[now, evenWhenOutsideRange]] = getClosestValue.mock
+      .calls as unknown as [string, boolean][];
+    expect(Date.parse(now)).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(now)).toBeLessThanOrEqual(Date.now());
+    expect(evenWhenOutsideRange).toBe(true);
+    expect(setDimensionValue).toHaveBeenCalledWith(
+      'time',
+      '2026-12-02T16:00:00Z',
+    );
+  });
+
+  it('cannot jump to now without a time dimension', () => {
+    mockGetWMLayerById.mockReturnValue({
+      dimensions: [],
+      getDimension: () => undefined,
+    } as unknown as WMLayer);
+    render(<LayerComponent {...requiredProps} layer={baseLayer} />);
+
+    expect(screen.getByRole('button', { name: 'Jump to now' })).toBeDisabled();
+  });
+
+  it('fills a pie around the Stop button as the animation goes through its loop', () => {
+    mockGetWMLayerById.mockReturnValue(undefined);
+    const { rerender } = render(
+      <LayerComponent
+        {...requiredProps}
+        layer={baseLayer}
+        isAnimating
+        animationProgress={0.25}
+      />,
+    );
+    const stop = screen.getByRole('button', { name: 'Stop layer animation' });
+    const wedge = () =>
+      stop.querySelector('[data-testid="progress-ring"]') as SVGElement;
+    const offset = (): number =>
+      Number(wedge().getAttribute('stroke-dashoffset'));
+    const quarterLeft = offset();
+
+    rerender(
+      <LayerComponent
+        {...requiredProps}
+        layer={baseLayer}
+        isAnimating
+        animationProgress={1}
+      />,
+    );
+    expect(offset()).toBe(0);
+    expect(quarterLeft).toBeGreaterThan(0);
+
+    rerender(
+      <LayerComponent
+        {...requiredProps}
+        layer={baseLayer}
+        isAnimating={false}
+      />,
+    );
+    expect(screen.queryByTestId('progress-ring')).not.toBeInTheDocument();
+  });
+
+  it('has the auto-update button right in front of Play', () => {
+    mockGetWMLayerById.mockReturnValue(undefined);
+    render(<LayerComponent {...requiredProps} layer={baseLayer} />);
+
+    const buttons = screen
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label'));
+    expect(buttons[buttons.indexOf('Play layer animation') - 1]).toBe(
+      'Auto-update to the default time',
+    );
+  });
+
+  it('says so when the layer made no GetMap request yet', async () => {
+    mockGetLastGetMapUrl.mockReturnValue(undefined);
+    render(<LayerComponent {...requiredProps} layer={baseLayer} />);
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: "Copy this layer's last GetMap request",
+      }),
+    );
+
+    expect(
+      await screen.findByText('No GetMap request made yet'),
+    ).toBeInTheDocument();
   });
 });

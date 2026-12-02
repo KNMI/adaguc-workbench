@@ -193,6 +193,7 @@ const HistogramPanel = ({
             key={layer.id}
             layer={layer}
             subTab="Histogram"
+            requestUrl={urls[index]}
             caption={
               <>
                 {result && (

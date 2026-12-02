@@ -12,6 +12,8 @@ import {
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { Style } from '@opengeoweb/webmap';
+import { matchesFilter } from '../../utils/matchesFilter';
+import MenuFilterField from './MenuFilterField';
 
 interface WMSStyleSelectorProps {
   styleName: string;
@@ -24,17 +26,26 @@ const WMSStyleSelector = ({
   styles,
   onSelectStyle,
 }: WMSStyleSelectorProps): React.ReactElement<WMSStyleSelectorProps> => {
+  // Typed into the field at the top of the open list; empty again each time
+  // it opens.
+  const [filter, setFilter] = React.useState('');
   const handleChange = (event: SelectChangeEvent<string>) => {
-    onSelectStyle(event.target.value);
+    // Not for the filter field: it has no value.
+    if (event.target.value) {
+      onSelectStyle(event.target.value);
+    }
   };
 
-  const styleList = [...(styles && styles.length ? styles : [])];
-  styleList.push({
-    name: 'default',
-    title: 'default',
-    legendURL: '',
-    abstract: '',
-  });
+  // Only the layer's own styles: the store (changeLayerStyle) replaces any
+  // other name with the first of them, so an extra "default" entry next to
+  // them could never actually be selected - cycling back from the first
+  // style landed on it, and so straight back on the first style, as if
+  // nothing happened. "default" only stands in for a layer without any
+  // styles, just as the store uses it then.
+  const styleList: Style[] =
+    styles && styles.length
+      ? styles
+      : [{ name: 'default', title: 'default', legendURL: '', abstract: '' }];
   const selectedStyleName = styleName || styleList[0].name;
   const currentIndex = styleList.findIndex((l) => l.name === selectedStyleName);
   const canCycle = styleList.length > 1;
@@ -67,17 +78,44 @@ const WMSStyleSelector = ({
           value={selectedStyleName}
           label="Style"
           onChange={handleChange}
+          // Cleared on opening too, not only on closing: that's when it
+          // has to be empty, whatever the closing did.
+          onOpen={() => {
+            setFilter('');
+          }}
+          onClose={() => {
+            setFilter('');
+          }}
+          // The filter field takes focus, rather than the selected style.
+          MenuProps={{ autoFocus: false }}
           renderValue={() =>
             currentIndex !== -1
               ? `(${currentIndex + 1}/${styleList.length}) ${styleList[currentIndex].title}`
               : selectedStyleName
           }
         >
-          {styleList.map((l, i) => (
-            <MenuItem key={`${l.name}i${i}`} value={l.name}>
-              {l.title} - {l.name}
-            </MenuItem>
-          ))}
+          <MenuFilterField
+            label="Filter styles"
+            value={filter}
+            onChange={setFilter}
+          />
+          {styleList.map((l, i) => {
+            const isShown = matchesFilter(filter, `${l.title} ${l.name}`);
+            // The selected style stays in the list, hidden, when filtered
+            // out: Select needs an item for its value.
+            if (!isShown && l.name !== selectedStyleName) {
+              return null;
+            }
+            return (
+              <MenuItem
+                key={`${l.name}i${i}`}
+                value={l.name}
+                sx={isShown ? undefined : { display: 'none' }}
+              >
+                {l.title} - {l.name}
+              </MenuItem>
+            );
+          })}
         </Select>
       </FormControl>
       <Tooltip title="Previous style">

@@ -23,6 +23,10 @@ interface AwbPalette {
   accentLight: string;
   // Text on an accent background.
   onAccent: string;
+  // The map wherever nothing is drawn (no base map, beyond a projection's
+  // edge): a checkerboard of these two, as image viewers show transparency.
+  emptyMap: string;
+  emptyMapAlt: string;
 }
 
 export type ColorScheme = 'light' | 'dark' | 'classic';
@@ -50,6 +54,8 @@ const palettes: Record<ColorScheme, AwbPalette> = {
     accentDark: '#384a57',
     accentLight: '#8798a5',
     onAccent: '#ffffff',
+    emptyMap: '#f4f5f5',
+    emptyMapAlt: '#e4e7e8',
   },
   dark: {
     surface: '#22282c',
@@ -62,6 +68,8 @@ const palettes: Record<ColorScheme, AwbPalette> = {
     accentDark: '#b2c4d1',
     accentLight: '#5e7484',
     onAccent: '#11161a',
+    emptyMap: '#262c30',
+    emptyMapAlt: '#30373c',
   },
   classic: {
     surface: '#ffffff',
@@ -75,6 +83,8 @@ const palettes: Record<ColorScheme, AwbPalette> = {
     accentDark: '#2a3590',
     accentLight: '#8a8ee8',
     onAccent: '#ffffff',
+    emptyMap: '#ffffff',
+    emptyMapAlt: '#e6e6ee',
   },
 };
 

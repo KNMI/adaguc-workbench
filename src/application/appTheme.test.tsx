@@ -107,4 +107,28 @@ describe('AppThemeProvider', () => {
     expect(screen.getByTestId('AdagucClassicIcon')).toBeInTheDocument();
     expect(window.localStorage.getItem('awb-color-scheme')).toBe('classic');
   });
+
+  it("sets the empty map's checkerboard colours for each theme, light and dark ones for a dark theme", () => {
+    const checker = (): string[] =>
+      ['--awb-empty-map', '--awb-empty-map-alt'].map((name) =>
+        getComputedStyle(document.documentElement)
+          .getPropertyValue(name)
+          .trim(),
+      );
+    window.localStorage.setItem('awb-color-scheme', 'light');
+    renderApp();
+    const light = checker();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Switch to dark theme' }),
+    );
+    const dark = checker();
+
+    [light, dark].forEach(([color, alt]) => {
+      expect(color).toMatch(/^#[0-9a-f]{6}$/);
+      expect(alt).toMatch(/^#[0-9a-f]{6}$/);
+      expect(color).not.toBe(alt);
+    });
+    expect(dark).not.toEqual(light);
+  });
 });

@@ -67,6 +67,7 @@ const GetFeatureInfoPanel = ({
           key={layer.id}
           layer={layer}
           subTab="GetFeatureInfo"
+          requestUrl={urls[index]}
           caption={<RequestLink url={urls[index]} />}
         >
           <div

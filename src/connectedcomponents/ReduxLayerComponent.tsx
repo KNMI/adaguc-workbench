@@ -6,6 +6,7 @@ import { actions, useAppDispatch, useAppSelector } from '../store/store';
 import { selectors } from '../store/selectors';
 import { thunks } from '../store/thunks';
 import { AdagucLayer, ViewerState } from '../store/types';
+import { useAnimationProgress } from '../utils/animationProgress';
 import { LayerComponent } from '../components/LayerComponent/LayerComponent';
 import {
   AUTO_UPDATE_INTERVAL_MS,
@@ -106,6 +107,7 @@ export const ReduxLayerComponent = ({
   );
 
   useReferenceTimeSteps({ mapId, layerIndex, layer });
+  const animationProgress = useAnimationProgress();
 
   const autoUpdateCheckStartedAt = useLayerAutoUpdate({
     mapId,
@@ -239,6 +241,11 @@ export const ReduxLayerComponent = ({
       key={layer?.id}
       serviceUrl={layer?.serviceUrl}
       isAnimating={isAnimating}
+      animationProgress={
+        isAnimating && animationProgress
+          ? animationProgress.frame / animationProgress.frames
+          : undefined
+      }
       onDuplicate={() => {
         onDuplicateLayer(layer);
       }}

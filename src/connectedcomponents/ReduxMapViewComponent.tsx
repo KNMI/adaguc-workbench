@@ -22,8 +22,16 @@ import {
   AdagucMapView,
   ViewerState,
 } from '../store/types';
+import { findOverlappingDimensions } from '../utils/dimensionOverlap';
 import { ReduxMapLayer } from './ReduxMapLayer';
 import { AnimationClock, AnimationTick } from './AnimationClock';
+import { AnimationTimeLabel } from './AnimationTimeLabel';
+import MapActions from './MapActions';
+import {
+  getAnimationProgress,
+  setAnimationProgress,
+} from '../utils/animationProgress';
+import { getLayerAnimationFrames } from '../utils/animationReadAhead';
 import { ErrorBoundary } from '../components/ErrorBoundary/ErrorBoundary';
 import OpenLayersHistogramBoxSelect from './OpenLayersHistogramBoxSelect';
 import OpenLayersGraticule from './OpenLayersGraticule';
@@ -144,6 +152,25 @@ export const ReduxMapViewComponent = ({
       setAnimationTick(null);
     }
   }, [isAnimating]);
+
+  // Where this step is in the animation's loop, for the layer cards' Stop
+  // buttons (see animationProgress).
+  const animationClockLayerId = animationClockLayer?.id;
+  React.useEffect(() => {
+    if (!isAnimating || !animationTick || !animationClockLayerId) {
+      setAnimationProgress(null);
+      return;
+    }
+    setAnimationProgress(
+      getAnimationProgress(
+        getLayerAnimationFrames(
+          animationClockLayerId,
+          animationTick.timeContext.prefetchList,
+        ),
+        animationTick.time,
+      ),
+    );
+  }, [isAnimating, animationTick, animationClockLayerId]);
 
   const [view, setView] = React.useState<View>(() =>
     makeView(mapView?.srs || 'EPSG:3857'),
@@ -346,6 +373,13 @@ export const ReduxMapViewComponent = ({
                           ]
                         : [],
                     ),
+                    // Linked by default with the other layers' same
+                    // dimensions it overlaps (see initializeLayer) - only
+                    // used the first time the layer is initialized.
+                    overlappingDimensions: findOverlappingDimensions(
+                      layerId,
+                      mapLayers.map((mapLayer) => mapLayer.id),
+                    ),
                   }),
                 );
               }}
@@ -396,6 +430,26 @@ export const ReduxMapViewComponent = ({
           );
         }}
       />
+      {/* The top-right corner: the animation's time, with right of it the
+          top bar's buttons while that bar is hidden (see MapActions). Only
+          the items themselves take the map's clicks. */}
+      <div
+        style={{
+          position: 'absolute',
+          top: 12,
+          right: 12,
+          zIndex: 10,
+          display: 'flex',
+          alignItems: 'flex-start',
+          gap: 8,
+          pointerEvents: 'none',
+        }}
+      >
+        {isAnimating && animationTick && (
+          <AnimationTimeLabel time={animationTick.time} />
+        )}
+        <MapActions />
+      </div>
       <Watermark />
     </OpenLayersMapView>
   );

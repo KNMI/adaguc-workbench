@@ -33,6 +33,17 @@
   background: var(--awb-water);
 }
 
+/* The map wherever nothing is drawn - no base map, or beyond the edge of
+   the projection (around a globe, say): a checkerboard of 8px squares, as
+   image viewers show transparency, rather than the panel behind it. */
+.ol-viewport {
+  background: repeating-conic-gradient(
+      var(--awb-empty-map-alt) 0 25%,
+      var(--awb-empty-map) 0 50%
+    )
+    0 0 / 16px 16px;
+}
+
 .autowms_app_container {
   padding: 0;
   margin: 0px;

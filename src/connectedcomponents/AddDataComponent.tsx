@@ -1,289 +1,230 @@
 import * as React from 'react';
-import 'react-mosaic-component/react-mosaic-component.css';
-import '../assets/styles.css';
-
-import IconButton from '@mui/material/IconButton';
-import Typography from '@mui/material/Typography';
-import { Grid, Paper } from '@mui/material';
 import {
-  OpenLayersLayer,
-  OpenLayersMapView,
-  makeView,
-  setViewFromExtent,
-} from '@opengeoweb/webmap-react';
-import { LayerType, WMBBOX, generateMapId } from '@opengeoweb/webmap';
-import { baseLayerWorldMap } from '../utils/layerDefinitions';
+  Box,
+  Card,
+  CardActionArea,
+  CardContent,
+  Chip,
+  Skeleton,
+  Stack,
+  Typography,
+} from '@mui/material';
+import ImageNotSupportedOutlinedIcon from '@mui/icons-material/ImageNotSupportedOutlined';
 import WMSServiceInput from './WMSServiceInput';
+import {
+  FilterField,
+  matchesFilter,
+} from './SideTools/autowms/AutoWMSExplorerList';
+import {
+  AddDataEntry,
+  PREVIEW_HEIGHT,
+  PREVIEW_WIDTH,
+  addDataCategories,
+  addDataEntries,
+  getAddDataEntryKey,
+  getAddDataPreview,
+  getAddDataSearchText,
+  isAddDataView,
+} from '../utils/addDataCatalog';
 
-export interface DataElementType {
-  title?: string;
-  subtitle?: string;
-  service: string;
-  layer?: string;
-  srs?: string;
-  bbox?: string;
-  baselayername?: string;
-  opacity?: number;
-}
-
-interface DataElementProps extends DataElementType {
-  handleAddData: (args: DataElementType) => void;
-}
-const DataElement = (
-  element: DataElementProps,
-): React.ReactElement<DataElementProps> => {
-  const { title, subtitle, handleAddData, layer, service, srs, bbox } = element;
-
-  // Generated once, on mount.
-  const [mapId] = React.useState(generateMapId);
-  const view = React.useMemo(() => {
-    const newView = makeView(srs || 'EPSG:3857');
-    if (bbox) {
-      setViewFromExtent(newView, new WMBBOX(bbox));
-    }
-    return newView;
-  }, [srs, bbox]);
+// The dataset's own layers, over land and sea - plain GetMap images on top
+// of each other (see getAddDataPreview), rather than a live map per card:
+// only loaded once scrolled into view, and nothing to set up or tear down.
+// A placeholder shows until those layers are in, and gives way to "No
+// preview" if one of them can't be had.
+const DatasetPreview = ({
+  entry,
+}: {
+  entry: AddDataEntry;
+}): React.ReactElement => {
+  const preview = React.useMemo(() => getAddDataPreview(entry), [entry]);
+  const [loadedCount, setLoadedCount] = React.useState(0);
+  const [failed, setFailed] = React.useState(false);
+  const imageStyle: React.CSSProperties = {
+    position: 'absolute',
+    inset: 0,
+    width: '100%',
+    height: '100%',
+    objectFit: 'cover',
+  };
+  const isLoading = !failed && loadedCount < preview.layers.length;
   return (
-    <Grid style={{ display: 'inline' }}>
-      <IconButton
-        onClick={() => {
-          handleAddData(element);
+    <Box
+      sx={{
+        position: 'relative',
+        aspectRatio: `${PREVIEW_WIDTH} / ${PREVIEW_HEIGHT}`,
+        overflow: 'hidden',
+        bgcolor: 'action.hover',
+      }}
+    >
+      <img src={preview.background} alt="" loading="lazy" style={imageStyle} />
+      {preview.layers.map(({ url, opacity }) => (
+        <img
+          key={url}
+          src={url}
+          alt=""
+          loading="lazy"
+          style={{ ...imageStyle, opacity }}
+          data-testid="add-data-preview-layer"
+          onLoad={() => {
+            setLoadedCount((count) => count + 1);
+          }}
+          // Also when the server answers with an error document instead
+          // of an image.
+          onError={() => {
+            setFailed(true);
+          }}
+        />
+      ))}
+      {isLoading && (
+        <Skeleton
+          variant="rectangular"
+          animation="wave"
+          sx={{ ...imageStyle, height: '100%', bgcolor: 'transparent' }}
+        />
+      )}
+      {failed && (
+        <Stack
+          spacing={0.5}
+          sx={{
+            ...imageStyle,
+            alignItems: 'center',
+            justifyContent: 'center',
+            bgcolor: 'rgba(0, 0, 0, 0.45)',
+            color: 'common.white',
+          }}
+        >
+          <ImageNotSupportedOutlinedIcon fontSize="small" />
+          <Typography variant="caption">No preview</Typography>
+        </Stack>
+      )}
+      <Chip
+        label={entry.updates}
+        size="small"
+        sx={{
+          position: 'absolute',
+          left: 8,
+          top: 8,
+          height: 22,
+          fontSize: 11,
+          bgcolor: 'rgba(255, 255, 255, 0.9)',
+          color: 'rgba(0, 0, 0, 0.87)',
         }}
-      >
-        <Paper sx={{ width: '300px', height: '200px', overflow: 'hidden' }}>
-          <div
-            style={{
-              position: 'absolute',
-              width: '300px',
-              height: '200px',
-              padding: 0,
-              margin: 0,
-              zIndex: 0,
-            }}
-          >
-            <OpenLayersMapView mapId={mapId} view={view} passiveMap>
-              <OpenLayersLayer {...baseLayerWorldMap} />
-              <OpenLayersLayer
-                id={mapId + layer + service}
-                service={service}
-                name={layer}
-                layerType={LayerType.mapLayer}
-              />
-            </OpenLayersMapView>
-          </div>
-
-          <div
-            style={{
-              position: 'absolute',
-              width: '300px',
-              height: '200px',
-              padding: 20,
-              margin: 0,
-            }}
-          >
-            <Typography component="div" variant="h5">
-              {title}
-            </Typography>
-            <Typography
-              variant="subtitle1"
-              color="text.secondary"
-              component="div"
-            >
-              {subtitle}
-            </Typography>
-          </div>
-        </Paper>
-      </IconButton>
-    </Grid>
+      />
+    </Box>
   );
 };
 
+const DatasetCard = ({
+  entry,
+  onAdd,
+}: {
+  entry: AddDataEntry;
+  onAdd: (entry: AddDataEntry) => void;
+}): React.ReactElement => (
+  <Card variant="outlined" sx={{ borderRadius: 2 }}>
+    <CardActionArea
+      aria-label={`${isAddDataView(entry) ? 'Open' : 'Add'} ${entry.title} (${entry.subtitle})`}
+      onClick={() => {
+        onAdd(entry);
+      }}
+      sx={{ height: '100%' }}
+    >
+      <DatasetPreview entry={entry} />
+      <CardContent sx={{ py: 1.25, px: 1.5 }}>
+        <Typography variant="subtitle2" component="h4" noWrap>
+          {entry.title}
+        </Typography>
+        <Typography variant="caption" color="text.secondary" noWrap>
+          {entry.subtitle}
+        </Typography>
+      </CardContent>
+    </CardActionArea>
+  </Card>
+);
+
 export interface AddDataComponentProps {
-  handleAddData: (args: DataElementType) => void;
+  handleAddData: (entry: AddDataEntry) => void;
   // Called once a url typed into the custom-service field has been
   // successfully routed (added as a layer, or opened in the AutoWMS
   // panel) - lets the dialog this is shown in close itself.
   onServiceHandled?: () => void;
 }
+
+// The "Add data" dialog's contents: a field for any WMS or AutoWMS url (or
+// permalink), and cards for KNMI's live datasets (see addDataCatalog), by
+// category, each adding its layer to the map - or, for a whole map,
+// setting the map up as that.
 const AddDataComponent = ({
   handleAddData,
   onServiceHandled,
 }: AddDataComponentProps): React.ReactElement<AddDataComponentProps> => {
-  const elements: DataElementType[] = [
-    {
-      title: 'KNMI realtime precipitation radar',
-      service: 'https://geoservices.knmi.nl/adagucserver?dataset=RADAR&',
-      layer: 'RAD_NL25_PCP_CM',
-      srs: 'EPSG:3857',
-      bbox: '220000,6500000,1000000,7200000',
-      baselayername: 'streetmap',
-      opacity: 0.8,
-    },
-    {
-      title: 'KNMI: Actuele 10min observaties',
-      service: 'https://geoservices.knmi.nl/wms?DATASET=OBS&',
-      layer: '10M/ta',
-      bbox: '220000,6500000,1000000,7200000',
-    },
-    {
-      title: 'KNMI: Dagelijks geinterpoleerde grids',
-      service:
-        'https://geoservices.knmi.nl/adagucserver?dataset=gridded_interpolations&',
-      layer: 'daily_temperature/INTER_OPER_R___TAVGD___L3__0005_prediction',
-      bbox: '220000,6500000,1000000,7200000',
-    },
-    {
-      title: 'KNMI: Waarneemstations',
-      service:
-        'https://geoservices.knmi.nl/adagucserver?dataset=knmi_waarneemstations&',
-      layer: 'obs_temp',
-      bbox: '220000,6500000,1000000,7200000',
-    },
-    {
-      title: 'MSG-CPP: clouds, radiation and precipitation from Meteosat',
-      service:
-        'https://adaguc-server-msg-cpp-portal.pmc.knmi.cloud/adaguc-server?DATASET=msgrt&SERVICE=WMS&',
-      layer: 'atmosphere_optical_thickness_due_to_cloud',
-      bbox: '220000,6500000,1000000,7200000',
-    },
-    {
-      title: 'NWCSAF GEO CT',
-      service:
-        'http://nwcsaf-adaguc-proofs.aemet.es/adaguc-services//wms?DATASET=CT&',
-      layer: 'CT_ct',
-      bbox: '-4369995.479204058,2273591.761932018,3159367.8143113023,12155389.355093244',
-    },
-    {
-      title: 'NWCSAF GEO CTTH',
-      service:
-        'http://nwcsaf-adaguc-proofs.aemet.es/adaguc-services//wms?DATASET=CTTH&',
-      layer: 'CTTH_ctth_alti',
-      bbox: '-4369995.479204058,2273591.761932018,3159367.8143113023,12155389.355093244',
-    },
-    {
-      title: 'NWCSAF GEO CMIC',
-      service:
-        'http://nwcsaf-adaguc-proofs.aemet.es/adaguc-services//wms?DATASET=CMIC&',
-      layer: 'CMIC_cmic_phase',
-      bbox: '-4369995.479204058,2273591.761932018,3159367.8143113023,12155389.355093244',
-    },
-    {
-      title: 'NWCSAF GEO PC',
-      service:
-        'http://nwcsaf-adaguc-proofs.aemet.es/adaguc-services//wms?DATASET=PC&',
-      layer: 'PC_pc',
-      bbox: '-4369995.479204058,2273591.761932018,3159367.8143113023,12155389.355093244',
-    },
-    {
-      title: 'NWCSAF GEO CRRPh Intensity',
-      service:
-        'http://nwcsaf-adaguc-proofs.aemet.es/adaguc-services//wms?DATASET=CRRPh&',
-      layer: 'CRRPh_crrph_intensity',
-      bbox: '-4369995.479204058,2273591.761932018,3159367.8143113023,12155389.355093244',
-    },
-    {
-      title: 'NWCSAF GEO RDT',
-      service:
-        'http://nwcsaf-adaguc-proofs.aemet.es/adaguc-services//wms?DATASET=RDT_NOW&',
-      layer: 'RDT',
-      bbox: '-4369995.479204058,2273591.761932018,3159367.8143113023,12155389.355093244',
-    },
-    {
-      title: 'NWCSAF GEO CI + 30',
-      service:
-        'http://nwcsaf-adaguc-proofs.aemet.es/adaguc-services//wms?DATASET=CI&',
-      layer: 'CI_ci_prob30',
-      bbox: '-4369995.479204058,2273591.761932018,3159367.8143113023,12155389.355093244',
-    },
-    {
-      title: 'NWCSAF GEO iSHAI TPW',
-      service:
-        'http://nwcsaf-adaguc-proofs.aemet.es/adaguc-services//wms?DATASET=iSHAI&',
-      layer: 'iSHAI_ishai_tpw',
-      bbox: '-4369995.479204058,2273591.761932018,3159367.8143113023,12155389.355093244',
-    },
-    {
-      title: 'NWCSAF GEO iSHAI LI index',
-      service:
-        'http://nwcsaf-adaguc-proofs.aemet.es/adaguc-services//wms?DATASET=iSHAI&',
-      layer: 'iSHAI_ishai_li',
-      bbox: '-4369995.479204058,2273591.761932018,3159367.8143113023,12155389.355093244',
-    },
-    {
-      title: 'NWCSAF GEO iSHAI dif BL ',
-      service:
-        'http://nwcsaf-adaguc-proofs.aemet.es/adaguc-services//wms?DATASET=iSHAI&',
-      layer: 'iSHAI_ishai_diffbl',
-      bbox: '-4369995.479204058,2273591.761932018,3159367.8143113023,12155389.355093244',
-    },
-    {
-      title: 'NWCSAF GEO iSHAI dif ML ',
-      service:
-        'http://nwcsaf-adaguc-proofs.aemet.es/adaguc-services//wms?DATASET=iSHAI&',
-      layer: 'iSHAI_ishai_diffml',
-      bbox: '-4369995.479204058,2273591.761932018,3159367.8143113023,12155389.355093244',
-    },
-    {
-      title: 'NWCSAF GEO iSHAI dif HL ',
-      service:
-        'http://nwcsaf-adaguc-proofs.aemet.es/adaguc-services//wms?DATASET=iSHAI&',
-      layer: 'iSHAI_ishai_diffhl',
-      bbox: '-4369995.479204058,2273591.761932018,3159367.8143113023,12155389.355093244',
-    },
-    {
-      title: 'NWCSAF GEO ASII TF',
-      service:
-        'http://nwcsaf-adaguc-proofs.aemet.es/adaguc-services//adagucserver?dataset=ASII-TF&',
-      layer: 'ASII-TF_asii_turb_trop_prob',
-      bbox: '-4369995.479204058,2273591.761932018,3159367.8143113023,12155389.355093244',
-    },
-    {
-      title: 'NWCSAF GEO ASII GW',
-      service:
-        'http://nwcsaf-adaguc-proofs.aemet.es/adaguc-services//adagucserver?dataset=ASII-GW&',
-      layer: 'ASII-GW_asii_turb_wave_prob',
-      bbox: '-4369995.479204058,2273591.761932018,3159367.8143113023,12155389.355093244',
-    },
-    {
-      title: 'Cloudiness MSG',
-      service:
-        'http://nwcsaf-adaguc-proofs.aemet.es/adaguc-services//adagucserver?dataset=iSHAI&',
-      layer: 'iSHAI_IR_band',
-      bbox: '-4369995.479204058,2273591.761932018,3159367.8143113023,12155389.355093244',
-    },
-    {
-      title: 'NWCSAF GEO HRW ',
-      service:
-        'http://nwcsaf-adaguc-proofs.aemet.es/adaguc-services//adagucserver?dataset=HRW&',
-      layer: 'windHRW',
-      bbox: '-4369995.479204058,2273591.761932018,3159367.8143113023,12155389.355093244',
-    },
-  ];
+  const [filter, setFilter] = React.useState('');
+  const sections = addDataCategories
+    .map((category) => ({
+      ...category,
+      entries: addDataEntries.filter(
+        (entry) =>
+          entry.category === category.id &&
+          matchesFilter(
+            filter,
+            `${category.title} ${getAddDataSearchText(entry)}`,
+          ),
+      ),
+    }))
+    .filter((section) => section.entries.length > 0);
 
   return (
-    <Grid container style={{ display: 'flex' }}>
-      <Grid
-        style={{
-          display: 'block',
-          width: 'inherit',
-          height: '100px',
-        }}
-      >
+    <Stack spacing={2}>
+      <Box>
+        <Typography variant="subtitle2" component="h3" gutterBottom>
+          From a url
+        </Typography>
         <WMSServiceInput
-          placeholder="Add custom WMS or AutoWMS service"
-          sx={{ width: 'inherit' }}
+          placeholder="Add a WMS or AutoWMS service, or open a permalink"
+          sx={{ width: '100%' }}
           onHandled={onServiceHandled}
         />
-      </Grid>
-      <Grid style={{ display: 'block' }}>
-        {elements.map((element: DataElementType) => {
-          const key = `${element.service}_${element.layer}`;
-          return (
-            <DataElement key={key} {...element} handleAddData={handleAddData} />
-          );
-        })}
-      </Grid>
-    </Grid>
+      </Box>
+      <Box sx={{ mx: -1.5 }}>
+        <FilterField
+          label="Filter datasets"
+          clearLabel="Clear dataset filter"
+          value={filter}
+          onChange={setFilter}
+        />
+      </Box>
+      {sections.length === 0 && (
+        <Typography variant="body2" color="text.secondary">
+          No datasets match &quot;{filter}&quot;.
+        </Typography>
+      )}
+      {sections.map((section) => (
+        <Box component="section" key={section.id}>
+          <Typography variant="subtitle1" component="h3">
+            {section.title}
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.25 }}>
+            {section.description}
+          </Typography>
+          <Box
+            sx={{
+              display: 'grid',
+              gap: 1.5,
+              gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+            }}
+          >
+            {section.entries.map((entry) => (
+              <DatasetCard
+                key={getAddDataEntryKey(entry)}
+                entry={entry}
+                onAdd={handleAddData}
+              />
+            ))}
+          </Box>
+        </Box>
+      ))}
+    </Stack>
   );
 };
 

@@ -834,6 +834,148 @@ describe('reducers.initializeLayer', () => {
   });
 });
 
+describe('reducers.initializeLayer, linking overlapping dimensions by default', () => {
+  const mapId = 'map1';
+  type Layer = AdagucMapsState['maps'][string]['layers'][number];
+  const layer = (
+    id: string,
+    time: string,
+    linked?: boolean,
+    isReady = true,
+  ): Layer => ({
+    id,
+    name: id,
+    serviceUrl: 'https://example.com/wms?',
+    style: 'default',
+    dimensions: [
+      linked === undefined
+        ? { name: 'time', currentValue: time }
+        : { name: 'time', currentValue: time, linked },
+    ],
+    enabled: true,
+    opacity: 1,
+    isReady,
+  });
+  // The newly added layer is the first in the list, as fullFillAddLayer
+  // puts it there - and not initialized yet.
+  const stateWith = (layers: Layer[]): AdagucMapsState => ({
+    services: {},
+    baseLayers: [],
+    maps: {
+      [mapId]: {
+        isAnimating: false,
+        isGetFeatureInfoActive: false,
+        isHistogramBoxSelectActive: false,
+        layers,
+        view: {
+          srs: 'EPSG:3857',
+          bbox: { left: -1, bottom: -1, right: 1, top: 1 },
+        },
+      },
+    },
+  });
+  const initialize = (
+    state: AdagucMapsState,
+    overlappingDimensions: Record<string, string[]>,
+    layerId = 'new',
+  ): void => {
+    reducers.initializeLayer(state, {
+      payload: { mapId, layerId, overlappingDimensions },
+    });
+  };
+  const timeOf = (state: AdagucMapsState, id: string) =>
+    state.maps[mapId].layers
+      .find((l) => l.id === id)
+      ?.dimensions.find((d) => d.name === 'time');
+
+  it('links a new layer with an overlapping one, taking on its time', () => {
+    const state = stateWith([
+      layer('new', '2026-12-02T15:00:00Z', undefined, false),
+      layer('radar', '2026-12-02T12:00:00Z'),
+    ]);
+
+    initialize(state, { time: ['radar'] });
+
+    expect(timeOf(state, 'new')).toEqual({
+      name: 'time',
+      currentValue: '2026-12-02T12:00:00Z',
+      linked: true,
+    });
+    expect(timeOf(state, 'radar')?.linked).toBe(true);
+  });
+
+  it('joins the layers already linked together, rather than a newer unlinked one', () => {
+    const state = stateWith([
+      layer('new', '2026-12-02T15:00:00Z', undefined, false),
+      layer('newer', '2026-12-02T14:00:00Z'),
+      layer('a', '2026-12-02T12:00:00Z', true),
+      layer('b', '2026-12-02T12:00:00Z', true),
+    ]);
+
+    initialize(state, { time: ['newer', 'a', 'b'] });
+
+    expect(timeOf(state, 'new')).toEqual({
+      name: 'time',
+      currentValue: '2026-12-02T12:00:00Z',
+      linked: true,
+    });
+    // Left out of it, and its time as it was.
+    expect(timeOf(state, 'newer')).toEqual({
+      name: 'time',
+      currentValue: '2026-12-02T14:00:00Z',
+    });
+  });
+
+  it('leaves a link the user (or a permalink) chose either way alone, on both sides', () => {
+    const unlinkedByUser = stateWith([
+      layer('new', '2026-12-02T15:00:00Z', undefined, false),
+      layer('radar', '2026-12-02T12:00:00Z', false),
+    ]);
+    initialize(unlinkedByUser, { time: ['radar'] });
+    expect(timeOf(unlinkedByUser, 'new')).toEqual({
+      name: 'time',
+      currentValue: '2026-12-02T15:00:00Z',
+    });
+    expect(timeOf(unlinkedByUser, 'radar')?.linked).toBe(false);
+
+    const alreadyChosen = stateWith([
+      layer('new', '2026-12-02T15:00:00Z', false, false),
+      layer('radar', '2026-12-02T12:00:00Z'),
+    ]);
+    initialize(alreadyChosen, { time: ['radar'] });
+    expect(timeOf(alreadyChosen, 'new')?.currentValue).toBe(
+      '2026-12-02T15:00:00Z',
+    );
+    expect(timeOf(alreadyChosen, 'radar')?.linked).toBeUndefined();
+  });
+
+  it('only links when the layer is first initialized, not when it is remounted later', () => {
+    // E.g. starting an animation remounts every map layer - by when the
+    // user may have unlinked what was linked by default.
+    const state = stateWith([
+      layer('new', '2026-12-02T15:00:00Z', undefined, true),
+      layer('radar', '2026-12-02T12:00:00Z'),
+    ]);
+
+    initialize(state, { time: ['radar'] });
+
+    expect(timeOf(state, 'new')?.linked).toBeUndefined();
+    expect(timeOf(state, 'radar')?.linked).toBeUndefined();
+  });
+
+  it('links nothing without overlap', () => {
+    const state = stateWith([
+      layer('new', '2026-12-02T15:00:00Z', undefined, false),
+      layer('radar', '2026-12-02T12:00:00Z'),
+    ]);
+
+    initialize(state, {});
+
+    expect(timeOf(state, 'new')?.linked).toBeUndefined();
+    expect(timeOf(state, 'radar')?.linked).toBeUndefined();
+  });
+});
+
 describe('animation (layerToggleAnimation, and what it means for each layer)', () => {
   const mapId = 'map1';
   const timeLayer = (
@@ -952,6 +1094,17 @@ describe('animation (layerToggleAnimation, and what it means for each layer)', (
 
     reducers.removeLayer(state, { payload: { mapId, layerIndex: 1 } });
 
+    expect(state.maps[mapId].isAnimating).toBe(false);
+    expect(state.maps[mapId].animation).toBeUndefined();
+  });
+
+  it('stops when all layers are removed, as when a whole map is opened', () => {
+    const state = buildState([timeLayer('a'), timeLayer('b')]);
+    reducers.layerToggleAnimation(state, { payload: { mapId, layerIndex: 1 } });
+
+    reducers.removeAllLayers(state, { payload: { mapId } });
+
+    expect(state.maps[mapId].layers).toEqual([]);
     expect(state.maps[mapId].isAnimating).toBe(false);
     expect(state.maps[mapId].animation).toBeUndefined();
   });

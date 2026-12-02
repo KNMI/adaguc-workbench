@@ -3,7 +3,7 @@ import * as React from 'react';
 import { actions, useAppDispatch, useAppSelector } from '../store/store';
 import { MAP_ID } from '../store/mapId';
 import { selectors } from '../store/selectors';
-import { AdagucLayer, ViewerState } from '../store/types';
+import { AdagucLayer, AdagucPanel, ViewerState } from '../store/types';
 import { ReduxMapViewComponent } from './ReduxMapViewComponent';
 import 'react-mosaic-component/react-mosaic-component.css';
 import '../assets/styles.css';
@@ -31,6 +31,12 @@ const ReduxMap = (): React.ReactElement => {
   const setLayerPanelIsExpanded = React.useCallback(
     (expanded: boolean) => {
       dispatch(actions.setPanelExpanded({ panel: 'layers', expanded }));
+    },
+    [dispatch],
+  );
+  const expandPanel = React.useCallback(
+    (panel: AdagucPanel) => {
+      dispatch(actions.setPanelExpanded({ panel, expanded: true }));
     },
     [dispatch],
   );
@@ -139,7 +145,17 @@ const ReduxMap = (): React.ReactElement => {
             left a gap below the AppBar whenever the two didn't match
             exactly, showing the theme's grey body background through it
             as a thin bar. */}
-      <div>
+      {/* Hidden while both side panels are collapsed: then it's all map.
+            Expanding either panel (the arrows at the map's edges) brings it
+            back. Hidden rather than unmounted, so nothing in it (e.g. a
+            half-typed url) starts over. */}
+      <div
+        data-testid="app-bar-area"
+        style={{
+          display:
+            layerPanelIsExpanded || toolsPanelIsExpanded ? undefined : 'none',
+        }}
+      >
         <AdagucAppBar />
       </div>
       <div style={{ flex: 1 }}>
@@ -147,6 +163,7 @@ const ReduxMap = (): React.ReactElement => {
           mosaicItems={mosaicItems}
           layerPanelIsExpanded={layerPanelIsExpanded}
           toolsPanelIsExpanded={toolsPanelIsExpanded}
+          onExpandPanel={expandPanel}
         />
       </div>
       <LayerAddedSnackbar />
