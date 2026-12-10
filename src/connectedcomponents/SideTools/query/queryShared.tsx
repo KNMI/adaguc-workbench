@@ -144,6 +144,9 @@ interface QueryLayerItemProps {
   requestUrl: string | undefined;
   caption: React.ReactNode;
   children: React.ReactNode;
+  // Whether to show how long the request took - not for a subtab that
+  // makes none of its own.
+  showsDuration?: boolean;
 }
 
 // One layer's result, in the same frame for every subtab - with how long
@@ -154,6 +157,7 @@ export const QueryLayerItem = ({
   requestUrl,
   caption,
   children,
+  showsDuration = true,
 }: QueryLayerItemProps): React.ReactElement => {
   const durationMs = useRequestDuration(requestUrl);
   return (
@@ -168,14 +172,16 @@ export const QueryLayerItem = ({
       >
         {subTab}
         {caption}
-        <Tooltip title={`Duration of this layer's last ${subTab} request`}>
-          <Box
-            component="span"
-            sx={{ ml: 'auto', pr: 0.5, whiteSpace: 'nowrap' }}
-          >
-            {durationMs !== undefined ? `${durationMs} ms` : '--- ms'}
-          </Box>
-        </Tooltip>
+        {showsDuration && (
+          <Tooltip title={`Duration of this layer's last ${subTab} request`}>
+            <Box
+              component="span"
+              sx={{ ml: 'auto', pr: 0.5, whiteSpace: 'nowrap' }}
+            >
+              {durationMs !== undefined ? `${durationMs} ms` : '--- ms'}
+            </Box>
+          </Tooltip>
+        )}
       </Typography>
       <div className="query_panel_item_body">{children}</div>
     </div>

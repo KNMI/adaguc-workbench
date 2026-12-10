@@ -1,6 +1,7 @@
 import { Bbox, LayerProps, LayerType } from '@opengeoweb/webmap';
 import { MapLocation } from '@opengeoweb/webmap-react';
 import { ColorScaleRange } from '../utils/colorScaleRange';
+import { LayerStyleSheet } from '../utils/styleSheet';
 
 export interface AdagucLayerDimension {
   name: string;
@@ -49,6 +50,13 @@ export interface AdagucLayer {
   // range" tab - the range of its style until then. See
   // utils/colorScaleRange.
   colorScaleRange?: ColorScaleRange;
+  // The STYLESHEET the layer is drawn with, once one was applied in the
+  // Style subtab - instead of its style, on a server that allows it. See
+  // utils/styleSheet.
+  styleSheet?: LayerStyleSheet;
+  // What is written in the Style subtab, while it differs from what was
+  // applied - kept here so that it survives switching tabs.
+  styleSheetDraft?: string;
 }
 
 export interface AdagucService {
@@ -210,6 +218,7 @@ export const QUERY_SUB_TABS = [
   'Profile',
   'RiskProfiles',
   'Histogram',
+  'Style',
 ] as const;
 export type AdagucQuerySubTab = (typeof QUERY_SUB_TABS)[number];
 

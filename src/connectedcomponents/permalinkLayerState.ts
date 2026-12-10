@@ -48,8 +48,8 @@ import { PanelWidths, isPanelWidth } from '../utils/panelLayout';
 // tool=<tab>[$<subtab>]
 //   The tool panel's tab ('AUTOWMS', 'Query', 'Legend', 'Baselayers',
 //   'Time') and, for Query, its subtab ('GetFeatureInfo', 'TimeSeries',
-//   'Profile', 'RiskProfiles', 'Histogram'). Left out while the panel shows
-//   what it opens with.
+//   'Profile', 'RiskProfiles', 'Histogram', 'Style'). Left out while the
+//   panel shows what it opens with.
 // pin=<lon>$<lat>$<srs>$<resolution>
 //   The point clicked on the map, which the Query tab's charts are for:
 //   where it is, and the projection and resolution (map units per pixel)

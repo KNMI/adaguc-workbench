@@ -15,6 +15,7 @@ import TimeSeriesPanel from './query/TimeSeriesPanel';
 import HistogramPanel from './query/HistogramPanel';
 import ProfilePanel from './query/ProfilePanel';
 import RiskProfilePanel from './query/RiskProfilePanel';
+import StylePanel from './query/StylePanel';
 
 export interface QueryPanelProps {
   mapId: string;
@@ -34,6 +35,8 @@ const subTabInstructions: Record<SubTab, string> = {
   RiskProfiles:
     "Click on the map for the probability of each of a layer's risk profiles at that point, stacked over time. Click the chart to set the layer's time; the chart shows the period around it.",
   Histogram: 'Select an area on the map for a histogram of that area.',
+  Style:
+    'Write a style for a layer and apply it, to see the map drawn with it.',
 };
 
 // The Query tab: switches between its subtabs. Each subtab lives in its
@@ -98,6 +101,7 @@ const QueryPanel = ({
       <ProfilePanel mapId={mapId} isShown={subTab === 'Profile'} />
       <RiskProfilePanel mapId={mapId} isShown={subTab === 'RiskProfiles'} />
       <HistogramPanel mapId={mapId} isShown={subTab === 'Histogram'} />
+      <StylePanel mapId={mapId} isShown={subTab === 'Style'} />
       {!hasEnabledLayers && <div>No layers added</div>}
     </div>
   );

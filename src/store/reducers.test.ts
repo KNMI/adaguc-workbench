@@ -1219,3 +1219,87 @@ describe('reducers.setLayerColorScaleRange', () => {
     expect(state).toEqual(buildState());
   });
 });
+
+describe('reducers.setLayerStyleSheet', () => {
+  const mapId = 'map1';
+  const buildState = (): AdagucMapsState => ({
+    services: {},
+    baseLayers: [],
+    maps: {
+      [mapId]: {
+        isAnimating: false,
+        isGetFeatureInfoActive: false,
+        isHistogramBoxSelectActive: false,
+        layers: [
+          {
+            id: 'layer-1',
+            name: 'air_temperature',
+            serviceUrl: 'http://localhost:8080/adagucserver',
+            style: 'default',
+            dimensions: [],
+            enabled: true,
+            opacity: 1,
+          },
+        ],
+        view: {
+          srs: 'EPSG:3857',
+          bbox: { left: -1, bottom: -1, right: 1, top: 1 },
+        },
+      },
+    },
+  });
+  const styleSheet = { xml: '<Style/>', encoded: 's7MJLs_PSQEA' };
+
+  it('gives a layer a stylesheet, and takes it back to its style without one', () => {
+    const state = buildState();
+
+    reducers.setLayerStyleSheet(state, {
+      payload: { mapId, layerIndex: 0, styleSheet },
+    });
+    expect(state.maps[mapId].layers[0].styleSheet).toEqual(styleSheet);
+
+    reducers.setLayerStyleSheet(state, { payload: { mapId, layerIndex: 0 } });
+    expect(state.maps[mapId].layers[0]).not.toHaveProperty('styleSheet');
+  });
+
+  it('does nothing for a layer that is not there', () => {
+    const state = buildState();
+
+    reducers.setLayerStyleSheet(state, {
+      payload: { mapId, layerIndex: 3, styleSheet },
+    });
+    reducers.setLayerStyleSheetDraft(state, {
+      payload: { mapId, layerIndex: 3, draft: '<Style/>' },
+    });
+
+    expect(state).toEqual(buildState());
+  });
+
+  it('keeps what is written for a layer, until it is applied or reset', () => {
+    const state = buildState();
+
+    reducers.setLayerStyleSheetDraft(state, {
+      payload: { mapId, layerIndex: 0, draft: '<Style>' },
+    });
+    expect(state.maps[mapId].layers[0].styleSheetDraft).toBe('<Style>');
+
+    reducers.setLayerStyleSheet(state, {
+      payload: { mapId, layerIndex: 0, styleSheet },
+    });
+    expect(state.maps[mapId].layers[0]).not.toHaveProperty('styleSheetDraft');
+
+    reducers.setLayerStyleSheetDraft(state, {
+      payload: { mapId, layerIndex: 0, draft: '<Style>' },
+    });
+    reducers.setLayerStyleSheet(state, { payload: { mapId, layerIndex: 0 } });
+    expect(state.maps[mapId].layers[0]).not.toHaveProperty('styleSheetDraft');
+
+    reducers.setLayerStyleSheetDraft(state, {
+      payload: { mapId, layerIndex: 0, draft: '<Style>' },
+    });
+    reducers.setLayerStyleSheetDraft(state, {
+      payload: { mapId, layerIndex: 0 },
+    });
+    expect(state.maps[mapId].layers[0]).not.toHaveProperty('styleSheetDraft');
+  });
+});

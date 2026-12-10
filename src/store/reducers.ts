@@ -13,6 +13,7 @@ import {
 import { AddLayerInterfaceFulFilled } from './thunks';
 import { isLayerInAnimation } from './animation';
 import { ColorScaleRange } from '../utils/colorScaleRange';
+import { LayerStyleSheet } from '../utils/styleSheet';
 
 // Commands (view, zoom-to-layer, AutoWMS) are applied by components that
 // remember the last requestId they handled, so every new command needs an
@@ -572,6 +573,53 @@ export const reducers = {
     } else {
       delete draftLayer.colorScaleRange;
     }
+  },
+  // Keeps what is written in a layer's Style subtab, or - without a draft -
+  // forgets it. See AdagucLayer.styleSheetDraft.
+  setLayerStyleSheetDraft: (
+    draftState: AdagucMapsState,
+    action: {
+      payload: { mapId: string; layerIndex: number; draft?: string };
+    },
+  ): void => {
+    const { mapId, layerIndex, draft } = action.payload;
+    const draftLayer = getReduxLayer(draftState, mapId, layerIndex);
+    if (!draftLayer) {
+      return;
+    }
+    if (draft === undefined) {
+      delete draftLayer.styleSheetDraft;
+    } else {
+      draftLayer.styleSheetDraft = draft;
+    }
+  },
+  // Sets the STYLESHEET a layer is drawn with, or - without one - goes back
+  // to its style. Either way, what was written for it is then what it has.
+  // See AdagucLayer.styleSheet.
+  setLayerStyleSheet: (
+    draftState: AdagucMapsState,
+    action: {
+      payload: {
+        mapId: string;
+        layerIndex: number;
+        styleSheet?: LayerStyleSheet;
+      };
+    },
+  ): void => {
+    const { mapId, layerIndex, styleSheet } = action.payload;
+    const draftLayer = getReduxLayer(draftState, mapId, layerIndex);
+    if (!draftLayer) {
+      return;
+    }
+    if (styleSheet) {
+      draftLayer.styleSheet = {
+        xml: styleSheet.xml,
+        encoded: styleSheet.encoded,
+      };
+    } else {
+      delete draftLayer.styleSheet;
+    }
+    delete draftLayer.styleSheetDraft;
   },
   // Records which model run the layer's time steps were set to - see
   // AdagucLayer.timeStepsFor.

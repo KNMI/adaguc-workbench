@@ -265,4 +265,18 @@ describe('ReduxMapLayer animation sync', () => {
 
     expect(queryParamsOf(renderLayer(false, null).container)).toBe('null');
   });
+
+  it("asks for a layer's own stylesheet with its map requests, along with its colour range", () => {
+    const { container } = renderLayer(false, null, {
+      ...layer,
+      colorScaleRange: { min: 0, max: 1 },
+      styleSheet: { xml: '<Style/>', encoded: 's7MJLs_PSQEA' },
+    });
+
+    expect(
+      container
+        .querySelector('[data-testid="time-context-value"]')
+        ?.getAttribute('data-query-params'),
+    ).toBe('{"COLORSCALERANGE":"0,1","STYLESHEET":"s7MJLs_PSQEA"}');
+  });
 });

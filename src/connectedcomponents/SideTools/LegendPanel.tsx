@@ -11,7 +11,7 @@ import { useAppSelector } from '../../store/store';
 import { selectors } from '../../store/selectors';
 import { AdagucLayer, ViewerState } from '../../store/types';
 import { refreshLayerSource } from '../../utils/refreshLayerSource';
-import { withColorScaleRange } from '../../utils/colorScaleRange';
+import { withLayerQueryParams } from '../../utils/layerQueryParams';
 
 export interface LegendPanelProps {
   mapId: string;
@@ -84,13 +84,10 @@ const LegendPanel = ({ mapId }: LegendPanelProps): React.ReactElement => {
       {enabledLayers.length === 0 && <div>No layers added</div>}
       {enabledLayers.map((layer) => {
         const wmLayer = getWMLayer(layer.id);
-        // With the layer's own colour range, if it has one: the legend then
-        // shows the values the map's colours stand for.
+        // With the layer's own colour range and STYLESHEET, if it has
+        // them: the legend then shows what the map's colours stand for.
         const legendUrl = wmLayer
-          ? withColorScaleRange(
-              getLegendGraphicURLForLayer(wmLayer),
-              layer.colorScaleRange,
-            )
+          ? withLayerQueryParams(getLegendGraphicURLForLayer(wmLayer), layer)
           : '';
         const cacheBustedUrl =
           legendUrl && refreshToken > 0

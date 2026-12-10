@@ -158,7 +158,7 @@ describe('LegendPanel', () => {
     });
     expect(legend).toHaveAttribute(
       'src',
-      'https://example.com/legend-a.png?COLORSCALERANGE=-5,40',
+      'https://example.com/legend-a.png?COLORSCALERANGE=-5%2C40',
     );
 
     // And of its style's own range again, once that is reset.
