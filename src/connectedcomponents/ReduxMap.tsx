@@ -14,6 +14,7 @@ import { handleWindowLocationQueryString } from './handleWindowLocationQueryStri
 import { handleAddLayerHash } from './handleAddLayerHashTag';
 import { AdagucMosaic } from './AdagucMosaic';
 import SideToolPanel from './SideTools/SideToolPanel';
+import { PanelWidths } from '../utils/panelLayout';
 
 const ReduxMap = (): React.ReactElement => {
   const dispatch = useAppDispatch();
@@ -37,6 +38,18 @@ const ReduxMap = (): React.ReactElement => {
   const expandPanel = React.useCallback(
     (panel: AdagucPanel) => {
       dispatch(actions.setPanelExpanded({ panel, expanded: true }));
+    },
+    [dispatch],
+  );
+  const layerPanelWidth = useAppSelector(
+    (state: ViewerState): number | undefined => state?.viewer?.layerPanelWidth,
+  );
+  const toolsPanelWidth = useAppSelector(
+    (state: ViewerState): number | undefined => state?.viewer?.toolsPanelWidth,
+  );
+  const resizePanels = React.useCallback(
+    (widths: PanelWidths) => {
+      dispatch(actions.setPanelWidths(widths));
     },
     [dispatch],
   );
@@ -164,6 +177,8 @@ const ReduxMap = (): React.ReactElement => {
           layerPanelIsExpanded={layerPanelIsExpanded}
           toolsPanelIsExpanded={toolsPanelIsExpanded}
           onExpandPanel={expandPanel}
+          panelWidths={{ layers: layerPanelWidth, tools: toolsPanelWidth }}
+          onResizePanels={resizePanels}
         />
       </div>
       <LayerAddedSnackbar />

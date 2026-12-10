@@ -3,11 +3,13 @@ import { register } from 'ol/proj/proj4';
 import { WMProj4Defs } from '@opengeoweb/webmap';
 import {
   buildGraticule,
+  buildProjectionGrid,
   formatLatitude,
   formatLongitude,
   getVisibleLonLatRange,
   GraticuleLine,
   niceDegreeStep,
+  niceStep,
 } from './graticule';
 import { getSameAreaBbox } from './sameAreaBbox';
 import { registerExtraProjections } from './registerExtraProjections';
@@ -96,6 +98,13 @@ describe('niceDegreeStep', () => {
     expect(niceDegreeStep(span)).toBeCloseTo(step, 9);
   });
 
+  it('gives fewer or more lines when asked for a coarser or a finer set', () => {
+    expect(niceDegreeStep(360, 5)).toBe(90);
+    expect(niceDegreeStep(360, 20)).toBe(20);
+    expect(niceDegreeStep(5, 5)).toBe(1);
+    expect(niceDegreeStep(5, 20)).toBeCloseTo(0.2, 9);
+  });
+
   it('keeps the number of lines near ten for any span', () => {
     for (let span = 0.0001; span <= 360; span *= 1.07) {
       const lineCount = span / niceDegreeStep(span);
@@ -108,6 +117,23 @@ describe('niceDegreeStep', () => {
 
   it('aims for another number of lines when asked', () => {
     expect(niceDegreeStep(100, 5)).toBe(20);
+  });
+});
+
+describe('niceStep', () => {
+  it.each([
+    [1000, 100],
+    [456410, 50000],
+    [3000000, 200000],
+    [70, 5],
+    [0.3, 0.02],
+  ])('over %f gives lines %f apart', (span, step) => {
+    expect(niceStep(span)).toBeCloseTo(step, 9);
+  });
+
+  it('follows the number of lines asked for', () => {
+    expect(niceStep(1000, 5)).toBe(200);
+    expect(niceStep(1000, 20)).toBe(50);
   });
 });
 
@@ -252,6 +278,20 @@ describe('buildGraticule', () => {
     },
   );
 
+  it('draws a coarser or a finer set of lines when asked for fewer or more', () => {
+    expect(buildGraticule(netherlands, 'EPSG:3857', 5)).toMatchObject({
+      lonStep: 1,
+      latStep: 1,
+    });
+    const fine = buildGraticule(netherlands, 'EPSG:3857', 20);
+    expect(fine?.lonStep).toBeCloseTo(0.2, 9);
+    expect(fine?.latStep).toBeCloseTo(0.2, 9);
+    expect(inView(fine?.lines ?? [], 'meridian').length).toBeGreaterThan(
+      inView(buildGraticule(netherlands, 'EPSG:3857')?.lines ?? [], 'meridian')
+        .length,
+    );
+  });
+
   it('puts lines on round numbers of degrees', () => {
     const graticule = buildGraticule(netherlands, 'EPSG:3857');
 
@@ -394,5 +434,95 @@ describe('buildGraticule', () => {
     expect(
       buildGraticule([30000000, 0, 31000000, 1000000], 'EPSG:7399'),
     ).toBeNull();
+  });
+});
+
+describe('buildProjectionGrid', () => {
+  const valuesOf = (
+    grid: ReturnType<typeof buildProjectionGrid>,
+    kind: 'x' | 'y',
+  ): number[] =>
+    (grid?.lines ?? [])
+      .filter((line) => line.kind === kind)
+      .map((line) => line.value);
+
+  it('puts straight lines on round numbers of the units of the projection, the same distance apart both ways', () => {
+    const grid = buildProjectionGrid(netherlands, 'EPSG:3857');
+
+    expect(grid?.step).toBe(50000);
+    expect(valuesOf(grid, 'x')).toEqual([
+      400000, 450000, 500000, 550000, 600000, 650000, 700000, 750000, 800000,
+    ]);
+    expect(valuesOf(grid, 'y')[0]).toBe(6400000);
+    expect(valuesOf(grid, 'y')).toHaveLength(18);
+    // Across the whole view, in one straight piece.
+    expect(grid?.lines[0].pieces).toEqual([
+      [
+        [400000, netherlands[1]],
+        [400000, netherlands[3]],
+      ],
+    ]);
+  });
+
+  it('labels the lines of an x at the top and of a y at the left, in kilometres once they are that far apart', () => {
+    const grid = buildProjectionGrid(netherlands, 'EPSG:3857');
+
+    expect(grid?.lines.find((line) => line.kind === 'x')?.label).toEqual({
+      text: '400 km',
+      coordinate: [400000, netherlands[3]],
+      edge: 'top',
+    });
+    expect(grid?.lines.find((line) => line.kind === 'y')?.label).toEqual({
+      text: '6400 km',
+      coordinate: [netherlands[0], 6400000],
+      edge: 'left',
+    });
+    expect(
+      buildProjectionGrid(aStreet, 'EPSG:3857')?.lines.map(
+        (line) => line.label?.text,
+      ),
+    ).toContain('545200 m');
+  });
+
+  it('follows the number of lines asked for', () => {
+    expect(buildProjectionGrid(netherlands, 'EPSG:3857', 5)?.step).toBe(100000);
+    expect(buildProjectionGrid(europe, 'EPSG:3857', 20)?.step).toBeLessThan(
+      buildProjectionGrid(europe, 'EPSG:3857')?.step ?? 0,
+    );
+  });
+
+  it('is the latitude/longitude lines in a map in plain lon/lat, up to the poles', () => {
+    const grid = buildProjectionGrid([0, 40, 20, 60], 'EPSG:4326');
+    expect(grid?.step).toBe(2);
+    expect(grid?.lines.map((line) => line.label?.text)).toEqual(
+      expect.arrayContaining(['0°', '2°E', '20°E', '40°N', '60°N']),
+    );
+
+    const beyondThePoles = buildProjectionGrid(
+      [-200, -100, 200, 100],
+      'EPSG:4326',
+    );
+    expect(valuesOf(beyondThePoles, 'y')).toEqual([
+      -90, -60, -30, 0, 30, 60, 90,
+    ]);
+    beyondThePoles?.lines
+      .filter((line) => line.kind === 'x')
+      .forEach((line) => {
+        expect(line.pieces[0].map((point) => point[1])).toEqual([-90, 90]);
+      });
+  });
+
+  it('gives a grid in every srs of the viewer', () => {
+    ALL_SRS.forEach((srs) => {
+      const grid = buildProjectionGrid(inSrs(netherlands, srs), srs);
+      const count = grid?.lines.length ?? 0;
+      expect(count, `lines in ${srs}`).toBeGreaterThanOrEqual(10);
+      expect(count, `lines in ${srs}`).toBeLessThanOrEqual(40);
+    });
+  });
+
+  it('returns null for an srs the viewer has no projection for, or an empty view', () => {
+    expect(buildProjectionGrid(netherlands, 'EPSG:9999')).toBeNull();
+    expect(buildProjectionGrid([5, 5, 5, 5], 'EPSG:3857')).toBeNull();
   });
 });

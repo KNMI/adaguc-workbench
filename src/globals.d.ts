@@ -1,4 +1,7 @@
 /// <reference types="vitest/globals" />
+// Vite's own asset imports - a stylesheet imported for its effect, say
+// (`import './styles.css'`), which TypeScript otherwise has no module for.
+/// <reference types="vite/client" />
 
 declare let config: Config;
 

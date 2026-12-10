@@ -12,6 +12,7 @@ import { actions, useAppDispatch } from '../store/store';
 import { AdagucLayer } from '../store/types';
 import { AnimationTick } from './AnimationClock';
 import { dimensionsWithValues } from '../utils/dimensionsWithValues';
+import { getColorScaleRangeQueryParams } from '../utils/colorScaleRange';
 import {
   getLayerAnimationFrames,
   getReadAheadTimes,
@@ -61,6 +62,11 @@ const getLayerProps = (
   dimensions: dimensionsWithValues(layer.dimensions),
   zIndex,
   extentRatio: WMS_EXTENT_RATIO,
+  // The layer's own colour range, if it has one, goes along with its
+  // GetMap requests.
+  httpOptions: layer.colorScaleRange
+    ? { queryParams: getColorScaleRangeQueryParams(layer.colorScaleRange) }
+    : undefined,
 });
 
 interface InnerLayerProps {

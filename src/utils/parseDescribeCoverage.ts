@@ -12,6 +12,8 @@ export interface WCSCoverage {
   title?: string;
   abstract?: string;
   supportedProjections: WCSSupportedProjection[];
+  // The coverage's area in lon/lat, when the service gives one.
+  lonLatBbox?: Bbox;
   width: number;
   height: number;
   cellsizeX: number;
@@ -76,6 +78,10 @@ export const parseDescribeCoverage = (
     bbox: parseBboxFromPositions(toArray(envelope['gml:pos']) as XmlJsonNode[]),
   }));
 
+  const lonLatPositions = toArray(
+    coverageOffering.lonLatEnvelope?.['gml:pos'],
+  ) as XmlJsonNode[];
+
   const nativeCRS =
     (coverageOffering.supportedCRSs?.nativeCRSs?.value as string | undefined) ??
     'EPSG:4326';
@@ -91,6 +97,10 @@ export const parseDescribeCoverage = (
     title: coverageOffering.label?.value as string | undefined,
     abstract: coverageOffering.description?.value as string | undefined,
     supportedProjections,
+    lonLatBbox:
+      lonLatPositions.length === 2
+        ? parseBboxFromPositions(lonLatPositions)
+        : undefined,
     width: gridWidth + 1,
     height: gridHeight + 1,
     cellsizeX: parseFloat(cellsizeXStr),

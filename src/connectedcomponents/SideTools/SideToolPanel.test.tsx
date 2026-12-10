@@ -148,4 +148,28 @@ describe('SideToolPanel', () => {
       'MuiButton-contained',
     );
   });
+
+  it('keeps its tab in the store, and shows the one put there - as a permalink does', () => {
+    const { store } = renderPanel();
+    const shownTab = (): string | null =>
+      document.querySelector('.MuiButton-contained')?.textContent ?? null;
+    expect(shownTab()).toBe('AutoWMS');
+
+    act(() => {
+      fireEvent.click(screen.getByText('Legend'));
+    });
+    expect(store.getState().viewer.toolTab).toBe('Legend');
+
+    act(() => {
+      store.dispatch(
+        actions.setToolTab({ tab: 'Query', subTab: 'RiskProfiles' }),
+      );
+    });
+    expect(shownTab()).toBe('Queries');
+    expect(store.getState().viewer.querySubTab).toBe('RiskProfiles');
+    // And with the tab, the map's pin mode.
+    expect(store.getState().viewer.maps[MAP_ID].isGetFeatureInfoActive).toBe(
+      true,
+    );
+  });
 });

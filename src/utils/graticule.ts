@@ -1,4 +1,4 @@
-import { get as getOlProjection, transform } from 'ol/proj';
+import { equivalent, get as getOlProjection, transform } from 'ol/proj';
 
 // The latitude/longitude lines for a map view, worked out in the browser:
 // which meridians and parallels to draw so that there are about ten of each
@@ -10,7 +10,8 @@ import { get as getOlProjection, transform } from 'ol/proj';
 
 const LON_LAT = 'EPSG:4326';
 
-// About this many meridians, and this many parallels, in view.
+// About this many meridians, and this many parallels, in view - unless
+// asked for a coarser or a finer set of lines.
 export const TARGET_LINE_COUNT = 10;
 
 // How many points of the view are asked for their lon/lat, along each side.
@@ -59,9 +60,25 @@ export interface Graticule {
   lines: GraticuleLine[];
 }
 
-// 45, 30, 20, 15 and 10 degrees, then 5, 2, 1, 0.5, 0.2, 0.1, ... down to a
-// millionth of a degree (some 10 cm).
+export interface ProjectionGridLine {
+  // A line of one x, or of one y, of the view's projection.
+  kind: 'x' | 'y';
+  // That x or y, in the units of the projection.
+  value: number;
+  pieces: Coordinate[][];
+  label: GraticuleLabel | null;
+}
+
+export interface ProjectionGrid {
+  // Between lines, in the units of the projection: the same for x and y.
+  step: number;
+  lines: ProjectionGridLine[];
+}
+
+// 90, 45, 30, 20, 15 and 10 degrees, then 5, 2, 1, 0.5, 0.2, 0.1, ... down
+// to a millionth of a degree (some 10 cm).
 const DEGREE_STEPS: number[] = [
+  90,
   45,
   30,
   20,
@@ -84,6 +101,23 @@ export const niceDegreeStep = (
       ? step
       : best,
   );
+};
+
+// The same for a length rather than degrees: the 1, 2 or 5 times a power
+// of ten that comes closest to `lineCount` lines over `span`.
+export const niceStep = (
+  span: number,
+  lineCount = TARGET_LINE_COUNT,
+): number => {
+  const ideal = span / lineCount;
+  const exponent = Math.floor(Math.log10(ideal));
+  return [1, 2, 5, 10]
+    .map((digit) => digit * 10 ** exponent)
+    .reduce((best, step) =>
+      Math.abs(Math.log(step / ideal)) < Math.abs(Math.log(best / ideal))
+        ? step
+        : best,
+    );
 };
 
 const decimalsOf = (step: number): number =>
@@ -239,7 +273,10 @@ export const getVisibleLonLatRange = (
 // one side of a world map carries on at the other side, which must not be
 // drawn as a line across the map. A jump shows in the point halfway two
 // lon/lats not being halfway their two points on the map.
-const projectLine = (lonLats: Coordinate[], srs: string): Coordinate[][] => {
+export const projectLine = (
+  lonLats: Coordinate[],
+  srs: string,
+): Coordinate[][] => {
   const pieces: Coordinate[][] = [];
   let piece: Coordinate[] = [];
   let previous: Coordinate | null = null;
@@ -362,19 +399,21 @@ const pointsBetween = (from: number, to: number): number[] =>
   );
 
 // The latitude/longitude lines for a view: its extent, [minX, minY, maxX,
-// maxY], in the given srs. Null when there is nothing to draw: an srs the
-// viewer has no projection for, or a view that shows none of the globe.
+// maxY], in the given srs - about `lineCount` meridians and as many
+// parallels. Null when there is nothing to draw: an srs the viewer has no
+// projection for, or a view that shows none of the globe.
 export const buildGraticule = (
   extent: Extent,
   srs: string,
+  lineCount = TARGET_LINE_COUNT,
 ): Graticule | null => {
   const range = getVisibleLonLatRange(extent, srs);
   if (!range) {
     return null;
   }
   const { lonMin, lonMax, latMin, latMax, isFullCircle } = range;
-  const lonStep = niceDegreeStep(Math.max(lonMax - lonMin, 1e-9));
-  const latStep = niceDegreeStep(Math.max(latMax - latMin, 1e-9));
+  const lonStep = niceDegreeStep(Math.max(lonMax - lonMin, 1e-9), lineCount);
+  const latStep = niceDegreeStep(Math.max(latMax - latMin, 1e-9), lineCount);
   // One step beyond the part in view, so that lines don't end short of the
   // edge of the view.
   const south = Math.max(-90, latMin - latStep);
@@ -439,4 +478,106 @@ export const buildGraticule = (
   }
 
   return { lonStep, latStep, lines };
+};
+
+// A length along an axis of a projection in metres: in kilometres as soon
+// as the lines are that far apart.
+const formatMetres = (value: number, step: number): string =>
+  step >= 1000
+    ? `${multipleOf(step / 1000, Math.round(value / step))} km`
+    : `${value.toFixed(decimalsOf(step))} m`;
+
+// The grid of the view's own projection: straight lines of a round x or y
+// in its units (metres for most, degrees for some), about `lineCount` each
+// way in a square view - the same distance apart for x and y, so that they
+// make squares. Unlike the latitude/longitude lines, which only run
+// straight in a projection that happens to be in degrees - where this grid
+// is those very lines. Null for an srs the viewer has no projection for.
+export const buildProjectionGrid = (
+  extent: Extent,
+  srs: string,
+  lineCount = TARGET_LINE_COUNT,
+): ProjectionGrid | null => {
+  const projection = getOlProjection(srs);
+  const width = extent[2] - extent[0];
+  const height = extent[3] - extent[1];
+  if (!projection || !(width > 0) || !(height > 0)) {
+    return null;
+  }
+  const units = projection.getUnits();
+  const isDegrees = units === 'degrees';
+  const lonLat = getOlProjection(LON_LAT);
+  const isLonLat = lonLat !== null && equivalent(projection, lonLat);
+  const span = Math.sqrt(width * height);
+  const step = isDegrees
+    ? niceDegreeStep(span, lineCount)
+    : niceStep(span, lineCount);
+
+  const format = (kind: ProjectionGridLine['kind'], value: number): string => {
+    if (isLonLat) {
+      return kind === 'x'
+        ? formatLongitude(value, step)
+        : formatLatitude(value, step);
+    }
+    if (isDegrees) {
+      return `${value.toFixed(decimalsOf(step))}°`;
+    }
+    if (units === 'm') {
+      return formatMetres(value, step);
+    }
+    const text = value.toFixed(decimalsOf(step));
+    return units ? `${text} ${units}` : text;
+  };
+
+  // In plain lon/lat there is no further north than the pole.
+  const south = isLonLat ? Math.max(extent[1], -90) : extent[1];
+  const north = isLonLat ? Math.min(extent[3], 90) : extent[3];
+  const lines: ProjectionGridLine[] = [];
+  const addLines = (
+    kind: ProjectionGridLine['kind'],
+    from: number,
+    to: number,
+    toLine: (value: number) => {
+      piece: Coordinate[];
+      label: Coordinate;
+      edge: LabelEdge;
+    },
+  ): void => {
+    const first = Math.ceil(from / step - 1e-9);
+    const last = Math.floor(to / step + 1e-9);
+    for (
+      let count = first;
+      count <= last && count - first < MAX_LINE_COUNT;
+      count += 1
+    ) {
+      const value = multipleOf(step, count);
+      const { piece, label, edge } = toLine(value);
+      lines.push({
+        kind,
+        value,
+        pieces: [piece],
+        label: { text: format(kind, value), coordinate: label, edge },
+      });
+    }
+  };
+  if (north > south) {
+    addLines('x', extent[0], extent[2], (x) => ({
+      piece: [
+        [x, south],
+        [x, north],
+      ],
+      label: [x, north],
+      edge: north < extent[3] ? 'none' : 'top',
+    }));
+  }
+  addLines('y', south, north, (y) => ({
+    piece: [
+      [extent[0], y],
+      [extent[2], y],
+    ],
+    label: [extent[0], y],
+    edge: 'left',
+  }));
+
+  return { step, lines };
 };

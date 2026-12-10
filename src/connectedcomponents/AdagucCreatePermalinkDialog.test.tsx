@@ -1,8 +1,9 @@
 import * as React from 'react';
-import { fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import AdagucCreatePermalinkDialog from './AdagucCreatePermalinkDialog';
 import { makePermaLink } from './handleWindowLocationQueryString';
 import { emptyMap, renderWithStore } from '../testUtils/renderWithStore';
+import { actions } from '../store/store';
 
 // The real store, holding a map with its own (distinctive) view - so the
 // dialog has to share the permalink for exactly that map.
@@ -101,5 +102,45 @@ describe('AdagucCreatePermalinkDialog', () => {
     expect(
       screen.queryByRole('menuitem', { name: /Email/ }),
     ).not.toBeInTheDocument();
+  });
+
+  it("shares what the tool panel shows too: its tab, the map's pin and the risk profile charts' colours", () => {
+    window.localStorage.setItem('awb-risk-profile-colors', 'vivid');
+    const { store } = renderWithStore(
+      <AdagucCreatePermalinkDialog isDialogOpen onDialogOpen={vi.fn()} />,
+      {
+        map1: emptyMap({
+          view: map.view,
+          mapPinLocation: {
+            lon: 6.13,
+            lat: 49.61,
+            srs: 'EPSG:4326',
+            resolution: 0.01,
+            projectionX: 6.13,
+            projectionY: 49.61,
+          },
+        }),
+      },
+    );
+    const sharedParams = (): URLSearchParams =>
+      new URL(screen.getByRole('link').getAttribute('href') ?? '').searchParams;
+    expect(sharedParams().has('tool')).toBe(false);
+    expect(sharedParams().get('pin')).toBe('6.13$49.61$EPSG:4326$0.01');
+
+    act(() => {
+      store.dispatch(
+        actions.setToolTab({ tab: 'Query', subTab: 'RiskProfiles' }),
+      );
+    });
+
+    expect(sharedParams().get('tool')).toBe('Query$RiskProfiles');
+    // The colours this browser remembers, until others are picked.
+    expect(sharedParams().get('riskcolors')).toBe('vivid');
+
+    act(() => {
+      store.dispatch(actions.setRiskProfileColors({ schemeId: 'viridis' }));
+    });
+    expect(sharedParams().get('riskcolors')).toBe('viridis');
+    window.localStorage.clear();
   });
 });

@@ -173,7 +173,7 @@ const LayerDetailsComponent = ({
           <AdagucNCDumpPanel wmLayer={wmLayer} />
         </CustomTabPanel>
         <CustomTabPanel value={value} index={3}>
-          <WMSColorRangeSelector wmLayer={wmLayer} />
+          <WMSColorRangeSelector mapId={mapId} layerId={layerIdState} />
         </CustomTabPanel>
       </Box>
     </Box>

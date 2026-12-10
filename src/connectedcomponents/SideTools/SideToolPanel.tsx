@@ -5,7 +5,11 @@ import { Button, IconButton, Tooltip } from '@mui/material';
 import { ArrowForwardIos, ArrowBackIos } from '@mui/icons-material';
 import { actions, useAppDispatch, useAppSelector } from '../../store/store';
 import { MAP_ID } from '../../store/mapId';
-import { ViewerState } from '../../store/types';
+import {
+  AdagucToolTab,
+  DEFAULT_TOOL_TAB,
+  ViewerState,
+} from '../../store/types';
 import AutoWMS from './AutoWMS';
 import { thunks } from '../../store/thunks';
 import QueryPanel from './QueryPanel';
@@ -23,10 +27,13 @@ const SideToolPanel = ({
 }: ToolPanelInterface): React.ReactElement => {
   const dispatch = useAppDispatch();
   const mapId = MAP_ID;
-  const [tabPage, setTabPageState] = React.useState('AUTOWMS');
-
-  const setTabPage = (value: string): void => {
-    setTabPageState(value);
+  // In the store rather than here, so that a permalink can carry it.
+  const tabPage = useAppSelector(
+    (state: ViewerState): AdagucToolTab =>
+      state?.viewer?.toolTab ?? DEFAULT_TOOL_TAB,
+  );
+  const setTabPage = (tab: AdagucToolTab): void => {
+    dispatch(actions.setToolTab({ tab }));
   };
 
   // GetFeatureInfo and TimeSeries, both subtabs of Query, act on a
@@ -56,8 +63,8 @@ const SideToolPanel = ({
       return;
     }
     lastAppliedAutoWMSRequestId.current = autoWMSServiceCommand.requestId;
-    setTabPage('AUTOWMS');
-  }, [autoWMSServiceCommand]);
+    dispatch(actions.setToolTab({ tab: 'AUTOWMS' }));
+  }, [autoWMSServiceCommand, dispatch]);
 
   return (
     <div style={{ display: 'flex', height: '100%', flexDirection: 'column' }}>

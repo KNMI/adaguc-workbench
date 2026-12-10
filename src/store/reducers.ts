@@ -7,9 +7,12 @@ import {
   AdagucService,
   AdagucMapView,
   AdagucPanel,
+  AdagucQuerySubTab,
+  AdagucToolTab,
 } from './types';
 import { AddLayerInterfaceFulFilled } from './thunks';
 import { isLayerInAnimation } from './animation';
+import { ColorScaleRange } from '../utils/colorScaleRange';
 
 // Commands (view, zoom-to-layer, AutoWMS) are applied by components that
 // remember the last requestId they handled, so every new command needs an
@@ -270,6 +273,48 @@ export const reducers = {
     }
     return draftState;
   },
+  // The width of either side panel, or both, as a percentage of the
+  // window's - one that isn't given stays as it is.
+  setPanelWidths: (
+    draftState: AdagucMapsState,
+    action: { payload: { layers?: number; tools?: number } },
+  ): AdagucMapsState => {
+    const { layers, tools } = action.payload;
+    if (layers !== undefined) {
+      draftState.layerPanelWidth = layers;
+    }
+    if (tools !== undefined) {
+      draftState.toolsPanelWidth = tools;
+    }
+    return draftState;
+  },
+  // The tool panel's tab, and with it - when given - the Queries tab's
+  // subtab.
+  setToolTab: (
+    draftState: AdagucMapsState,
+    action: { payload: { tab: AdagucToolTab; subTab?: AdagucQuerySubTab } },
+  ): AdagucMapsState => {
+    const { tab, subTab } = action.payload;
+    draftState.toolTab = tab;
+    if (subTab) {
+      draftState.querySubTab = subTab;
+    }
+    return draftState;
+  },
+  setQuerySubTab: (
+    draftState: AdagucMapsState,
+    action: { payload: { subTab: AdagucQuerySubTab } },
+  ): AdagucMapsState => {
+    draftState.querySubTab = action.payload.subTab;
+    return draftState;
+  },
+  setRiskProfileColors: (
+    draftState: AdagucMapsState,
+    action: { payload: { schemeId: string } },
+  ): AdagucMapsState => {
+    draftState.riskProfileColors = action.payload.schemeId;
+    return draftState;
+  },
   // Switches on exactly these base maps/overlays (by id), and every other
   // one off - e.g. as restored from a permalink.
   setEnabledBaseLayers: (
@@ -496,6 +541,37 @@ export const reducers = {
         }
       }
     });
+  },
+  setLayerRiskProfilesNested: (
+    draftState: AdagucMapsState,
+    action: {
+      payload: { mapId: string; layerIndex: number; nested: boolean };
+    },
+  ): void => {
+    const { mapId, layerIndex, nested } = action.payload;
+    const draftLayer = getReduxLayer(draftState, mapId, layerIndex);
+    if (draftLayer) {
+      draftLayer.riskProfilesNested = nested;
+    }
+  },
+  // Sets the values a layer's colours run between, or - without a range -
+  // goes back to its style's own. See AdagucLayer.colorScaleRange.
+  setLayerColorScaleRange: (
+    draftState: AdagucMapsState,
+    action: {
+      payload: { mapId: string; layerIndex: number; range?: ColorScaleRange };
+    },
+  ): void => {
+    const { mapId, layerIndex, range } = action.payload;
+    const draftLayer = getReduxLayer(draftState, mapId, layerIndex);
+    if (!draftLayer) {
+      return;
+    }
+    if (range) {
+      draftLayer.colorScaleRange = { min: range.min, max: range.max };
+    } else {
+      delete draftLayer.colorScaleRange;
+    }
   },
   // Records which model run the layer's time steps were set to - see
   // AdagucLayer.timeStepsFor.

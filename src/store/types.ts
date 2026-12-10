@@ -1,5 +1,6 @@
 import { Bbox, LayerProps, LayerType } from '@opengeoweb/webmap';
 import { MapLocation } from '@opengeoweb/webmap-react';
+import { ColorScaleRange } from '../utils/colorScaleRange';
 
 export interface AdagucLayerDimension {
   name: string;
@@ -40,6 +41,14 @@ export interface AdagucLayer {
   // (see useReferenceTimeSteps) - also what makes its time slider and the
   // TIME panel, which read those steps from the WMLayer, redraw.
   timeStepsFor?: string;
+  // The RiskProfiles chart's "Profiles contain each other" checkbox, once
+  // it has been used (or a permalink set it) - read from the data until
+  // then.
+  riskProfilesNested?: boolean;
+  // The values the layer's colours run between, once set in its "Color
+  // range" tab - the range of its style until then. See
+  // utils/colorScaleRange.
+  colorScaleRange?: ColorScaleRange;
 }
 
 export interface AdagucService {
@@ -116,6 +125,9 @@ export interface AdagucBaseLayer {
   // A WMS style other than the layer's default, e.g. one of several outline
   // colours for the same borders layer.
   style?: string;
+  // For latitude/longitude lines the viewer draws itself: about how many
+  // meridians, and how many parallels, in view.
+  lineCount?: number;
 }
 
 // A layer that is being added: shown in the layers panel straight away,
@@ -159,6 +171,20 @@ export interface AdagucMapsState {
   // collapsed into a narrow strip - both open when unset.
   layerPanelIsExpanded?: boolean;
   toolsPanelIsExpanded?: boolean;
+  // How wide those panels are while open, as a percentage of the window's
+  // width - once dragged to a width, or brought by a permalink. Until then
+  // each has its own default width (see utils/panelLayout).
+  layerPanelWidth?: number;
+  toolsPanelWidth?: number;
+  // Which tab the tool panel shows, and which subtab its Queries tab - the
+  // first of each when unset. Here rather than in those panels, so that a
+  // permalink can carry them.
+  toolTab?: AdagucToolTab;
+  querySubTab?: AdagucQuerySubTab;
+  // The RiskProfiles charts' colour scheme (its id), once one was picked
+  // or a permalink brought one - until then it is the browser's own
+  // remembered choice (see utils/riskProfileColorChoice).
+  riskProfileColors?: string;
   // Layers being added, newest first (see AdagucPendingLayer).
   pendingLayers?: AdagucPendingLayer[];
   // The layer most recently added by the user (an add-layer request with
@@ -167,6 +193,28 @@ export interface AdagucMapsState {
 }
 
 export type AdagucPanel = 'layers' | 'tools';
+
+// The tool panel's tabs, and the subtabs of its Queries tab.
+export const TOOL_TABS = [
+  'AUTOWMS',
+  'Query',
+  'Legend',
+  'Baselayers',
+  'Time',
+] as const;
+export type AdagucToolTab = (typeof TOOL_TABS)[number];
+
+export const QUERY_SUB_TABS = [
+  'GetFeatureInfo',
+  'TimeSeries',
+  'Profile',
+  'RiskProfiles',
+  'Histogram',
+] as const;
+export type AdagucQuerySubTab = (typeof QUERY_SUB_TABS)[number];
+
+export const DEFAULT_TOOL_TAB: AdagucToolTab = 'AUTOWMS';
+export const DEFAULT_QUERY_SUB_TAB: AdagucQuerySubTab = 'GetFeatureInfo';
 
 export interface ViewerState {
   viewer: AdagucMapsState;

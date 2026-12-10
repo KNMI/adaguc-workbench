@@ -1,7 +1,8 @@
 import * as React from 'react';
 import {
+  Bar,
+  BarChart,
   CartesianGrid,
-  Legend,
   Line,
   LineChart,
   ResponsiveContainer,
@@ -13,7 +14,7 @@ import { Button, Checkbox, FormControlLabel, TextField } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { UseQueryResult, useQueries } from '@tanstack/react-query';
 import { MapLocation } from '@opengeoweb/webmap-react';
-import { actions, useAppDispatch, useAppSelector } from '../../../store/store';
+import { useAppSelector } from '../../../store/store';
 import { selectors } from '../../../store/selectors';
 import { AdagucLayer, ViewerState } from '../../../store/types';
 import { getWMLayer } from '../../../utils/getWMLayer';
@@ -28,9 +29,11 @@ import {
   parseTimeSeriesResponse,
   TimeSeriesResult,
 } from '../../../utils/parseTimeSeriesResponse';
+import { RiskProfileColorScheme } from '../../../utils/riskProfiles';
 import { SERIES_DIMENSION_NAMES } from '../../../utils/seriesDimensions';
 import { useDebouncedValue } from '../../../utils/useDebouncedValue';
 import {
+  MAX_QUERY_LIMIT_PATTERN,
   QueryLayerItem,
   RequestLink,
   SubPanelProps,
@@ -41,122 +44,21 @@ import {
   reportUnexpectedErrors,
   safeUrl,
 } from './queryShared';
-
-// Identifies one series' legend entry within one layer's chart (each layer
-// renders its own chart/legend, so the dataKey alone isn't enough).
-interface SeriesKey {
-  layerId: string;
-  dataKey: string;
-}
-
-// Fixed, in-order categorical palette for the series lines, so a given
-// position always gets the same color regardless of how many series there
-// are (cycling only once there are more series than colors).
-const SERIES_COLORS = [
-  '#1976d2',
-  '#d84315',
-  '#2e7d32',
-  '#6a1b9a',
-  '#00838f',
-  '#ef6c00',
-  '#5d4037',
-  '#616161',
-];
+import {
+  ChartRow,
+  ColorSchemeSelect,
+  SeriesLegend,
+  useChartColorScheme,
+  useSetLayerTimeOnClick,
+} from './chartShared';
 
 const getSeriesDataKey = (seriesName: string): string => seriesName || 'value';
 
-interface SeriesLegendItem {
-  dataKey: string;
-  name: string;
-  color: string;
-}
-
-interface SeriesLegendProps {
-  items: SeriesLegendItem[];
-  // The hovered-or-pinned series' dataKeys, if any (shared with the Lines
-  // themselves, which dim every series but these the same way). Hovering
-  // one shows just that one (overriding any pinned set below); with
-  // nothing hovered, any number of series can be pinned at once.
-  activeDataKeys: ReadonlySet<string> | null;
-  onHoverSeries: (dataKey: string) => void;
-  onUnhoverSeries: () => void;
-  onTogglePinSeries: (dataKey: string) => void;
-}
-
-// A custom legend (used in place of recharts' default one via Legend's
-// `content` prop) so the active series' entries can be highlighted - bold,
-// full opacity - while the rest are dimmed, matching the chart's lines.
-// Defined at module scope (rather than inline where it's used) so it
-// doesn't change identity on every render, and extra props recharts
-// clones onto it (payload, iconSize, ...) land on this component rather
-// than on a raw DOM element, where they'd otherwise log warnings.
-const SeriesLegend = ({
-  items,
-  activeDataKeys,
-  onHoverSeries,
-  onUnhoverSeries,
-  onTogglePinSeries,
-}: SeriesLegendProps): React.ReactElement => (
-  <ul
-    style={{
-      display: 'flex',
-      flexWrap: 'wrap',
-      justifyContent: 'center',
-      gap: 12,
-      margin: '4px 0 0',
-      padding: 0,
-      listStyle: 'none',
-    }}
-  >
-    {items.map(({ dataKey, name, color }) => {
-      const isHighlighted = activeDataKeys?.has(dataKey) ?? false;
-      const isDimmed = activeDataKeys !== null && !isHighlighted;
-      return (
-        <li key={dataKey}>
-          <button
-            type="button"
-            onMouseEnter={() => onHoverSeries(dataKey)}
-            onMouseLeave={onUnhoverSeries}
-            onClick={() => onTogglePinSeries(dataKey)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 4,
-              cursor: 'pointer',
-              fontFamily: 'inherit',
-              fontSize: 11,
-              fontWeight: isHighlighted ? 700 : 400,
-              opacity: isDimmed ? 0.4 : 1,
-              background: 'none',
-              border: 'none',
-              padding: 0,
-              color: 'inherit',
-            }}
-          >
-            <span
-              style={{
-                width: 10,
-                height: 10,
-                borderRadius: '50%',
-                backgroundColor: color,
-                display: 'inline-block',
-                flexShrink: 0,
-              }}
-            />
-            {name}
-          </button>
-        </li>
-      );
-    })}
-  </ul>
-);
-
-// recharts draws one Line per series, so the chart's shared `data` is a
-// single array with one row per time, each series' value under its own key.
-const buildTimeSeriesChartData = (
-  result: TimeSeriesResult,
-): Array<Record<string, number | string>> => {
-  const rowByTime = new Map<string, Record<string, number | string>>();
+// recharts draws one Line (or Bar) per series, so the chart's shared `data`
+// is a single array with one row per time, each series' value under its
+// own key.
+const buildTimeSeriesChartData = (result: TimeSeriesResult): ChartRow[] => {
+  const rowByTime = new Map<string, ChartRow>();
   result.series.forEach((series) => {
     const dataKey = getSeriesDataKey(series.seriesName);
     series.points.forEach((point) => {
@@ -169,8 +71,6 @@ const buildTimeSeriesChartData = (
     String(a.time).localeCompare(String(b.time)),
   );
 };
-
-const MAX_QUERY_LIMIT_PATTERN = /maxquerylimit=(\d+)/i;
 
 // Several things can change the timeseries request in quick succession -
 // clicking a new map point, editing the Start/End fields keystroke by
@@ -265,29 +165,251 @@ const fetchTimeSeries = (
     return parseServiceResponse(response, parseTimeSeriesResponse);
   });
 
+// The legend goes into columns from this many series on (an ensemble's
+// members, say), instead of one long list.
+const MIN_SERIES_FOR_LEGEND_COLUMNS = 10;
+const LEGEND_COLUMN_WIDTH = 150;
+
+// At module scope, like every other prop of the chart that can be: the
+// chart is only drawn anew when something it shows changes (see
+// TimeSeriesChart).
+const AXIS_TICK = { fontSize: 11 };
+const CHART_STYLE = { cursor: 'pointer' };
+type AxisDomain = [number | 'auto', number | 'auto'];
+const LINE_DOMAIN: AxisDomain = ['auto', 'auto'];
+// Bars stand on zero - their lengths are what is compared - with the axis
+// running from there to a round number past the data.
+const BARS_UP_DOMAIN: AxisDomain = [0, 'auto'];
+const BARS_DOWN_DOMAIN: AxisDomain = ['auto', 0];
+const getBarDomain = (rows: ChartRow[]): AxisDomain => {
+  const values = rows.flatMap((row) =>
+    Object.values(row).filter((value) => typeof value === 'number'),
+  );
+  if (values.every((value) => value >= 0)) {
+    return BARS_UP_DOMAIN;
+  }
+  // Both below and above zero: that is within the data's own range.
+  return values.every((value) => value <= 0) ? BARS_DOWN_DOMAIN : LINE_DOMAIN;
+};
+const formatTooltipLabel = (label: unknown): React.ReactNode =>
+  typeof label === 'string' ? formatTimeTick(label) : String(label);
+
+interface TimeSeriesChartProps {
+  mapId: string;
+  layerId: string;
+  layerName: string;
+  result: TimeSeriesResult;
+  // As bars side by side per time step, instead of lines.
+  isBars: boolean;
+  colorScheme: RiskProfileColorScheme;
+  isDarkMode: boolean;
+}
+
+// One layer's answer: its chart, and the legend below it. Memoized (below),
+// and given nothing that changes with the layer's time (the legend follows
+// that by itself, see SeriesLegend) - nor the layer itself, which is
+// another object with every time step.
+const TimeSeriesChartUnmemoized = ({
+  mapId,
+  layerId,
+  layerName,
+  result,
+  isBars,
+  colorScheme,
+  isDarkMode,
+}: TimeSeriesChartProps): React.ReactElement => {
+  const theme = useTheme();
+  const handleClick = useSetLayerTimeOnClick(mapId, layerId);
+  // Which series' legend entry is hovered - the rest of the chart is
+  // dimmed while this is set, so the hovered one stands out. This always
+  // wins over any pinned selection below, but only while it lasts.
+  const [hoveredSeries, setHoveredSeries] = React.useState<string | null>(null);
+  // Series "pinned" by clicking their legend entry rather than just
+  // hovering them - any number can be pinned at once, and each stays
+  // highlighted once the mouse moves away, until its own entry is clicked
+  // again to un-pin it. A pin never carries over to a new request (the
+  // panel gives each its own chart): a series from a previous dataset
+  // (e.g. a member number) may not exist in the new one.
+  const [pinnedSeries, setPinnedSeries] = React.useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const handleUnhover = React.useCallback(() => {
+    setHoveredSeries(null);
+  }, []);
+  const handleTogglePin = React.useCallback((dataKey: string): void => {
+    setPinnedSeries((previous) => {
+      const next = new Set(previous);
+      // Clicking an already-pinned entry un-pins just that one, rather
+      // than only ever adding more pins.
+      if (next.has(dataKey)) {
+        next.delete(dataKey);
+      } else {
+        next.add(dataKey);
+      }
+      return next;
+    });
+  }, []);
+
+  const chartData = React.useMemo(
+    () => buildTimeSeriesChartData(result),
+    [result],
+  );
+  const barDomain = React.useMemo(() => getBarDomain(chartData), [chartData]);
+  // Each series' colour/display name/key, shared between the chart and the
+  // legend below it.
+  const legendItems = React.useMemo(() => {
+    const hasMultipleSeries = result.series.length > 1;
+    return result.series.map((series, index) => {
+      const name = hasMultipleSeries
+        ? `${result.seriesDimensionName} ${series.seriesName}`
+        : (result.standardName ?? layerName);
+      return {
+        valueKey: getSeriesDataKey(series.seriesName),
+        name,
+        color: colorScheme.getColor(
+          index,
+          result.series.length,
+          isDarkMode,
+          name,
+        ),
+      };
+    });
+  }, [result, layerName, colorScheme, isDarkMode]);
+  // Tooltip defaults to sorting entries by their string name, which orders
+  // "10" before "100" before "25". Sort by the same (already numeric-aware)
+  // order the series themselves are in.
+  const itemSorter = React.useMemo(() => {
+    const orderByDataKey = new Map(
+      legendItems.map(({ valueKey }, index) => [valueKey, index]),
+    );
+    // Every Line and Bar here is given a string dataKey (see
+    // getSeriesDataKey).
+    return (item: { dataKey?: unknown }): number =>
+      typeof item.dataKey === 'string'
+        ? (orderByDataKey.get(item.dataKey) ?? 0)
+        : 0;
+  }, [legendItems]);
+  const units = result.units ?? '';
+  const formatTooltipValue = React.useCallback(
+    (value: unknown, name: unknown): [React.ReactNode, React.ReactNode] => [
+      typeof value === 'number' ? `${value} ${units}`.trim() : String(value),
+      String(name),
+    ],
+    [units],
+  );
+
+  // Hovering previews a single series without losing whatever's pinned -
+  // that takes over again once the mouse moves away. With nothing hovered,
+  // any number of pinned series are all shown active at once.
+  const activeDataKeys = React.useMemo((): ReadonlySet<string> | null => {
+    if (hoveredSeries !== null) {
+      return new Set([hoveredSeries]);
+    }
+    return pinnedSeries.size > 0 ? pinnedSeries : null;
+  }, [hoveredSeries, pinnedSeries]);
+
+  const Chart = isBars ? BarChart : LineChart;
+  return (
+    <>
+      <ResponsiveContainer width="100%" height={220}>
+        <Chart data={chartData} style={CHART_STYLE} onClick={handleClick}>
+          <CartesianGrid
+            stroke={theme.palette.divider}
+            strokeDasharray="3 3"
+            vertical={false}
+          />
+          <XAxis
+            dataKey="time"
+            tickFormatter={formatTimeTick}
+            stroke={theme.palette.text.secondary}
+            tick={AXIS_TICK}
+            minTickGap={20}
+          />
+          <YAxis
+            domain={isBars ? barDomain : LINE_DOMAIN}
+            stroke={theme.palette.text.secondary}
+            tick={AXIS_TICK}
+            width={55}
+            label={
+              units
+                ? {
+                    value: units,
+                    angle: -90,
+                    position: 'insideLeft',
+                    fontSize: 11,
+                    fill: theme.palette.text.secondary,
+                  }
+                : undefined
+            }
+          />
+          <Tooltip
+            labelFormatter={formatTooltipLabel}
+            formatter={formatTooltipValue}
+            itemSorter={itemSorter}
+          />
+          {legendItems.map(({ valueKey, name, color }) => {
+            // Dim every series other than the active (hovered or pinned)
+            // ones, so those stand out against the rest.
+            const isDimmed =
+              activeDataKeys !== null && !activeDataKeys.has(valueKey);
+            const opacity = isDimmed ? 0.15 : 1;
+            return isBars ? (
+              <Bar
+                key={valueKey}
+                dataKey={valueKey}
+                name={name}
+                fill={color}
+                fillOpacity={opacity}
+                isAnimationActive={false}
+              />
+            ) : (
+              <Line
+                key={valueKey}
+                type="linear"
+                dataKey={valueKey}
+                name={name}
+                stroke={color}
+                strokeOpacity={opacity}
+                strokeWidth={2}
+                dot={{
+                  r: 3,
+                  fill: color,
+                  strokeWidth: 0,
+                  fillOpacity: opacity,
+                }}
+                isAnimationActive={false}
+                connectNulls
+              />
+            );
+          })}
+        </Chart>
+      </ResponsiveContainer>
+      <SeriesLegend
+        mapId={mapId}
+        layerId={layerId}
+        rows={chartData}
+        items={legendItems}
+        units={units}
+        label="Series"
+        columnWidth={
+          legendItems.length >= MIN_SERIES_FOR_LEGEND_COLUMNS
+            ? LEGEND_COLUMN_WIDTH
+            : undefined
+        }
+        activeKeys={activeDataKeys}
+        onHover={setHoveredSeries}
+        onUnhover={handleUnhover}
+        onTogglePin={handleTogglePin}
+      />
+    </>
+  );
+};
+const TimeSeriesChart = React.memo(TimeSeriesChartUnmemoized);
+
 const TimeSeriesPanel = ({
   mapId,
   isShown,
 }: SubPanelProps): React.ReactElement | null => {
-  const dispatch = useAppDispatch();
-  const theme = useTheme();
-
-  // Which series' legend entry is currently hovered (per layer, since each
-  // one renders its own chart/legend) - the rest of that chart's lines are
-  // dimmed below while this is set, so the hovered one stands out. This
-  // always wins over any pinned selection below, but only while it lasts.
-  const [hoveredSeries, setHoveredSeries] = React.useState<SeriesKey | null>(
-    null,
-  );
-  // Series "pinned" by clicking their legend entry rather than just
-  // hovering them - any number can be pinned per chart at once, and each
-  // stays highlighted once the mouse moves away, until its own entry is
-  // clicked again to un-pin it. Keyed by the chart's own request url, so a
-  // pin never carries over to a new request - a series from a previous
-  // dataset (e.g. a member number) may not exist in the new one.
-  const [pinnedSeriesByRequest, setPinnedSeriesByRequest] = React.useState<
-    Record<string, ReadonlySet<string>>
-  >({});
   // The user's own explicit start/end for the request, set via the two
   // editable fields below - undefined means "automatic" (each layer's own
   // default range, windowed to DEFAULT_MAX_TIME_STEPS - see
@@ -305,6 +427,10 @@ const TimeSeriesPanel = ({
   // the checkbox's own onChange) - rather than reverting to whatever
   // timeRangeOverride held from before following was turned on.
   const [followCurrentTime, setFollowCurrentTime] = React.useState(false);
+  // Every chart as bars instead of lines (the "Show as bars" checkbox below).
+  const [isBars, setIsBars] = React.useState(false);
+  const [colorScheme, handleColorSchemeChange] = useChartColorScheme();
+  const isDarkMode = useTheme().palette.mode === 'dark';
   // Local text for the two range fields, so typing a partial/invalid date
   // doesn't immediately refetch or get clobbered by a re-render - only
   // committed (onBlur/Enter) into timeRangeOverride once both parse.
@@ -438,31 +564,20 @@ const TimeSeriesPanel = ({
     }),
   });
 
+  // What the Colours dropdown previews its schemes with: as many colours
+  // as the charts below show - just the one, for a single series.
+  const seriesCount = Math.max(
+    0,
+    ...results.map(({ data }) => data?.series.length ?? 0),
+  );
+  const previewNames = React.useMemo(
+    () => new Array<undefined>(seriesCount).fill(undefined),
+    [seriesCount],
+  );
+
   if (!isShown) {
     return null;
   }
-
-  const jumpLayerToTime = (layer: AdagucLayer, time: string): void => {
-    const layerIndex = layers.findIndex((l) => l.id === layer.id);
-    if (layerIndex === -1) {
-      return;
-    }
-    // Snap to the dimension's own value representation (as getMapDimURL
-    // does for dimension overrides elsewhere), so this matches exactly
-    // what the time slider would set and the slider picks up the change.
-    const timeDimension = getWMLayer(layer.id)?.getDimension('time');
-    const dimensionValue = timeDimension
-      ? timeDimension.getClosestValue(time, true)
-      : time;
-    dispatch(
-      actions.changeLayerDimension({
-        mapId,
-        layerIndex,
-        dimensionName: 'time',
-        dimensionValue,
-      }),
-    );
-  };
 
   // Commits the two range fields' current text into timeRangeOverride,
   // once both parse as dates - called on blur/Enter rather than on every
@@ -535,159 +650,35 @@ const TimeSeriesPanel = ({
       return 'No data for this point';
     }
 
-    const chartData = buildTimeSeriesChartData(result);
-    const hasMultipleSeries = result.series.length > 1;
-    // Each series' color/display name/dataKey, computed once and shared
-    // between the Line and legend below instead of recomputed in both.
-    const seriesRenderInfo = result.series.map((series, index) => ({
-      series,
-      dataKey: getSeriesDataKey(series.seriesName),
-      name: hasMultipleSeries
-        ? `${result.seriesDimensionName} ${series.seriesName}`
-        : (result.standardName ?? layer.name),
-      color: SERIES_COLORS[index % SERIES_COLORS.length],
-    }));
-    // Tooltip defaults to sorting entries by their string name, which
-    // orders "10" before "100" before "25". Sort by the same (already
-    // numeric-aware) order the series themselves are in.
-    const seriesOrderByDataKey = new Map(
-      seriesRenderInfo.map(({ dataKey }, index) => [dataKey, index]),
-    );
-    // Every Line here is given a string dataKey (see getSeriesDataKey).
-    const itemSorter = (item: { dataKey?: unknown }): number =>
-      typeof item.dataKey === 'string'
-        ? (seriesOrderByDataKey.get(item.dataKey) ?? 0)
-        : 0;
-
-    // Hovering previews a single series without losing whatever's pinned
-    // - it takes over again once the mouse moves away. With nothing
-    // hovered, any number of pinned series are all shown active at once.
-    const requestKey = `${layer.id}|${debouncedUrlByLayerId[layer.id]}`;
-    const pinnedSeries = pinnedSeriesByRequest[requestKey];
-    let activeDataKeys: ReadonlySet<string> | null = null;
-    if (hoveredSeries?.layerId === layer.id) {
-      activeDataKeys = new Set([hoveredSeries.dataKey]);
-    } else if (pinnedSeries && pinnedSeries.size > 0) {
-      activeDataKeys = pinnedSeries;
-    }
-
-    const toggleSeriesPin = (dataKey: string): void => {
-      setPinnedSeriesByRequest((previous) => {
-        const current = new Set(previous[requestKey]);
-        // Clicking an already-pinned entry un-pins just that one, rather
-        // than only ever adding more pins.
-        if (current.has(dataKey)) {
-          current.delete(dataKey);
-        } else {
-          current.add(dataKey);
-        }
-        return { ...previous, [requestKey]: current };
-      });
-    };
-
     return (
-      <ResponsiveContainer width="100%" height={220}>
-        <LineChart
-          data={chartData}
-          style={{ cursor: 'pointer' }}
-          onClick={(chartState) => {
-            if (typeof chartState?.activeLabel === 'string') {
-              jumpLayerToTime(layer, chartState.activeLabel);
-            }
-          }}
-        >
-          <CartesianGrid
-            stroke={theme.palette.divider}
-            strokeDasharray="3 3"
-            vertical={false}
-          />
-          <XAxis
-            dataKey="time"
-            tickFormatter={formatTimeTick}
-            stroke={theme.palette.text.secondary}
-            tick={{ fontSize: 11 }}
-            minTickGap={20}
-          />
-          <YAxis
-            domain={['auto', 'auto']}
-            stroke={theme.palette.text.secondary}
-            tick={{ fontSize: 11 }}
-            width={55}
-            label={
-              result.units
-                ? {
-                    value: result.units,
-                    angle: -90,
-                    position: 'insideLeft',
-                    fontSize: 11,
-                    fill: theme.palette.text.secondary,
-                  }
-                : undefined
-            }
-          />
-          <Tooltip
-            labelFormatter={(label) =>
-              typeof label === 'string' ? formatTimeTick(label) : label
-            }
-            formatter={(value, name) => [
-              typeof value === 'number'
-                ? `${value} ${result.units ?? ''}`.trim()
-                : value,
-              name,
-            ]}
-            itemSorter={itemSorter}
-          />
-          {hasMultipleSeries && (
-            <Legend
-              itemSorter={itemSorter}
-              content={
-                <SeriesLegend
-                  items={seriesRenderInfo}
-                  activeDataKeys={activeDataKeys}
-                  onHoverSeries={(dataKey) =>
-                    setHoveredSeries({ layerId: layer.id, dataKey })
-                  }
-                  onUnhoverSeries={() => setHoveredSeries(null)}
-                  onTogglePinSeries={toggleSeriesPin}
-                />
-              }
-            />
-          )}
-          {seriesRenderInfo.map(({ series, dataKey, name, color }) => {
-            // Dim every series other than the active (hovered or pinned)
-            // ones, so those stand out against the rest.
-            const isDimmed =
-              activeDataKeys !== null && !activeDataKeys.has(dataKey);
-            const opacity = isDimmed ? 0.15 : 1;
-            return (
-              <Line
-                key={series.seriesName}
-                type="linear"
-                dataKey={dataKey}
-                name={name}
-                stroke={color}
-                strokeOpacity={opacity}
-                strokeWidth={2}
-                dot={{
-                  r: 3,
-                  fill: color,
-                  strokeWidth: 0,
-                  fillOpacity: opacity,
-                }}
-                isAnimationActive={false}
-                connectNulls
-              />
-            );
-          })}
-        </LineChart>
-      </ResponsiveContainer>
+      <TimeSeriesChart
+        // A chart of its own for each request, see its pinned series.
+        key={debouncedUrlByLayerId[layer.id]}
+        mapId={mapId}
+        layerId={layer.id}
+        layerName={layer.name}
+        result={result}
+        isBars={isBars}
+        colorScheme={colorScheme}
+        isDarkMode={isDarkMode}
+      />
     );
   };
 
   return (
     <>
-      <div className="query_panel_header" style={{ paddingTop: 0 }}>
-        <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+      {/* The settings of every chart below, in a frame like theirs - named
+          for assistive technology only, without a header bar. */}
+      <div className="query_panel_item" role="group" aria-label="Settings">
+        <div
+          className="query_panel_item_body"
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: '4px 12px',
+          }}
+        >
           <TextField
             label="Start"
             size="small"
@@ -701,7 +692,7 @@ const TimeSeriesPanel = ({
                 commitTimeRange();
               }
             }}
-            sx={{ width: 190, bgcolor: 'background.paper' }}
+            sx={{ width: 190 }}
           />
           <TextField
             label="End"
@@ -716,7 +707,7 @@ const TimeSeriesPanel = ({
                 commitTimeRange();
               }
             }}
-            sx={{ width: 190, bgcolor: 'background.paper' }}
+            sx={{ width: 190 }}
           />
           {!followCurrentTime && timeRangeOverride && (
             <Button
@@ -727,27 +718,45 @@ const TimeSeriesPanel = ({
               Auto
             </Button>
           )}
+          <ColorSchemeSelect
+            colorScheme={colorScheme}
+            onChange={handleColorSchemeChange}
+            isDarkMode={isDarkMode}
+            previewNames={previewNames}
+          />
+          <FormControlLabel
+            control={
+              <Checkbox
+                size="small"
+                checked={followCurrentTime}
+                onChange={(event) => {
+                  const { checked } = event.target;
+                  if (!checked && followedTimeRange) {
+                    // Freezes the fields at wherever following last had
+                    // them, rather than snapping back to an older manual
+                    // override (or the automatic default) set before
+                    // following was turned on.
+                    setTimeRangeOverride(followedTimeRange);
+                  }
+                  setFollowCurrentTime(checked);
+                }}
+              />
+            }
+            label="Follow current time"
+          />
+          <FormControlLabel
+            control={
+              <Checkbox
+                size="small"
+                checked={isBars}
+                onChange={(event) => {
+                  setIsBars(event.target.checked);
+                }}
+              />
+            }
+            label="Show as bars"
+          />
         </div>
-        <FormControlLabel
-          control={
-            <Checkbox
-              size="small"
-              checked={followCurrentTime}
-              onChange={(event) => {
-                const { checked } = event.target;
-                if (!checked && followedTimeRange) {
-                  // Freezes the fields at wherever following last had
-                  // them, rather than snapping back to an older manual
-                  // override (or the automatic default) set before
-                  // following was turned on.
-                  setTimeRangeOverride(followedTimeRange);
-                }
-                setFollowCurrentTime(checked);
-              }}
-            />
-          }
-          label="Follow current time"
-        />
       </div>
       {enabledLayers.map((layer, index) => {
         const query = results[index];

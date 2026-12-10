@@ -122,6 +122,26 @@ change outside React, so the time slider doesn't redraw for them by itself.
       the layer's `timeStepsFor` field and the `fromReferenceTime` flag of
       `changeLayerDimension` can go
 
+### 6. The map pin stays where it was when the map changes projection
+
+`@opengeoweb/webmap-react`, `OpenLayersGetFeatureInfo`. It works out the pin's
+map coordinates in a `useMemo` that depends on the pin's location and the map
+only, so with the projection the map has at that moment. When the map is then
+given a view in another projection, the pin keeps the old projection's
+coordinates and is drawn somewhere else entirely.
+
+To reproduce: click a point with the Queries tab open, then change the
+projection (Layer settings). Without the workaround the pin jumps away. A
+permalink with both a `pin` and an `srs` did the same on opening.
+
+Suggested fix: work the coordinates out again when the map's view changes
+(its `change:view` event).
+
+- [x] Still happens in the latest opengeoweb (21.3.0)
+- [ ] Filed upstream
+- [ ] Fixed upstream - then `src/connectedcomponents/MapPin.tsx` can go, with
+      `OpenLayersGetFeatureInfo` used directly again
+
 ### Improvement (not a bug): load GeoTIFF support on demand
 
 `@opengeoweb/webmap-react` imports OpenLayers' GeoTIFF source, and with it

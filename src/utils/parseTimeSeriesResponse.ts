@@ -97,8 +97,12 @@ const findSeriesLevelNode = (
   return current;
 };
 
+// `seriesDimensionNames` says which dimension splits the response into
+// series: by default the ensemble-like ones (see SERIES_DIMENSION_NAMES);
+// the RiskProfiles subtab passes its own (see utils/riskProfiles.ts).
 export const parseTimeSeriesResponse = (
   json: unknown,
+  seriesDimensionNames: ReadonlySet<string> = SERIES_DIMENSION_NAMES,
 ): TimeSeriesResult | undefined => {
   if (!Array.isArray(json) || json.length === 0) {
     return undefined;
@@ -109,7 +113,7 @@ export const parseTimeSeriesResponse = (
     typeof entry.dims === 'string' ? [entry.dims] : (entry.dims ?? []);
 
   const seriesDimensionIndex = dims.findIndex((name) =>
-    SERIES_DIMENSION_NAMES.has(name),
+    seriesDimensionNames.has(name),
   );
 
   if (seriesDimensionIndex !== -1) {
@@ -119,10 +123,13 @@ export const parseTimeSeriesResponse = (
     );
     const series = Object.entries(seriesLevelNode ?? {})
       .map(([seriesName, value]) => {
-        if (typeof value === 'string' || !value) {
+        // Usually time -> value right away, but a singular dimension can
+        // sit in between (PASCAL's "radius" under "risk_profile").
+        const timeValueMap = findLeafTimeValueMap(value);
+        if (!timeValueMap) {
           return undefined;
         }
-        const points = toPoints(value as Record<string, string>);
+        const points = toPoints(timeValueMap);
         return points.length > 0 ? { seriesName, points } : undefined;
       })
       .filter((s): s is TimeSeriesSeries => !!s)

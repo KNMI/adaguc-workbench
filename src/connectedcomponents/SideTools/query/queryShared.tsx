@@ -1,13 +1,17 @@
 import * as React from 'react';
 import { Box, Tooltip, Typography } from '@mui/material';
-import { AdagucLayer } from '../../../store/types';
+import { AdagucLayer, AdagucQuerySubTab } from '../../../store/types';
 import { extractServiceErrorMessage } from '../../../utils/extractServiceErrorMessage';
 import {
   recordRequestDuration,
   useRequestDuration,
 } from '../../../utils/requestDurations';
 
-export type SubTab = 'GetFeatureInfo' | 'TimeSeries' | 'Profile' | 'Histogram';
+export type SubTab = AdagucQuerySubTab;
+
+// How adaguc-server names its limit when it refuses a request for asking
+// for more values than that.
+export const MAX_QUERY_LIMIT_PATTERN = /maxquerylimit=(\d+)/i;
 
 export interface SubPanelProps {
   mapId: string;

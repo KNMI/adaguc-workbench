@@ -151,6 +151,9 @@ export const getTimeSeriesUrl = (
   mapPinLocation: MapLocation,
   maxStepsByDimension?: Record<string, number>,
   timeRangeOverride?: TimeRange,
+  // Which dimensions to ask every value of - the RiskProfiles subtab passes
+  // its own (see utils/riskProfiles.ts).
+  seriesDimensionNames: ReadonlySet<string> = SERIES_DIMENSION_NAMES,
 ): string | undefined => {
   const wmLayer = getWMLayer(layer.id);
   if (!wmLayer || !mapPinLocation || !wmLayer.getmapURL) {
@@ -196,7 +199,7 @@ export const getTimeSeriesUrl = (
       value = timeRangeOverride
         ? `${timeRangeOverride.start}/${timeRangeOverride.end}`
         : buildTimeDimensionValue(dimension, maxSteps);
-    } else if (SERIES_DIMENSION_NAMES.has(dimension.name)) {
+    } else if (seriesDimensionNames.has(dimension.name)) {
       // Normally every series value is requested ("*"), but when a
       // retry needs to shrink this dimension too (not just time) to fit
       // under the server's query limit, sample it down instead.

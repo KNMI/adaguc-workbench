@@ -8,7 +8,6 @@ import { getWMLayer } from '../utils/getWMLayer';
 import {
   OpenLayersMapView,
   OpenLayersLayer,
-  OpenLayersGetFeatureInfo,
   makeView,
   MapLocation,
   setViewFromExtent,
@@ -35,7 +34,13 @@ import { getLayerAnimationFrames } from '../utils/animationReadAhead';
 import { ErrorBoundary } from '../components/ErrorBoundary/ErrorBoundary';
 import OpenLayersHistogramBoxSelect from './OpenLayersHistogramBoxSelect';
 import OpenLayersGraticule from './OpenLayersGraticule';
-import { GRATICULE_LAYER_TYPE } from '../utils/baseLayerPresets';
+import MapPin from './MapPin';
+import OpenLayersDataOutline from './OpenLayersDataOutline';
+import {
+  DATA_OUTLINE_LAYER_TYPE,
+  GRATICULE_LAYER_TYPE,
+  PROJECTION_GRID_LAYER_TYPE,
+} from '../utils/baseLayerPresets';
 import { registerExtraProjections } from '../utils/registerExtraProjections';
 import { getLayerMapExtent } from '../utils/getLayerMapExtent';
 import { isLayerInAnimation } from '../store/animation';
@@ -391,21 +396,39 @@ export const ReduxMapViewComponent = ({
         .filter(
           (layer) => layer.layerType === LayerType.overLayer && layer.enabled,
         )
-        .map((layer, index) =>
-          layer.type === GRATICULE_LAYER_TYPE ? (
-            <OpenLayersGraticule
-              key={layer.id}
-              zIndex={OVERLAY_BASE_ZINDEX + index}
-            />
-          ) : (
-            <OpenLayersLayer
-              key={layer.id}
-              {...layer}
-              zIndex={OVERLAY_BASE_ZINDEX + index}
-            />
-          ),
-        )}
-      <OpenLayersGetFeatureInfo
+        .map((layer, index) => {
+          const zIndex = OVERLAY_BASE_ZINDEX + index;
+          // The overlays the viewer draws itself.
+          if (layer.type === GRATICULE_LAYER_TYPE) {
+            return (
+              <OpenLayersGraticule
+                key={layer.id}
+                zIndex={zIndex}
+                lineCount={layer.lineCount}
+              />
+            );
+          }
+          if (layer.type === PROJECTION_GRID_LAYER_TYPE) {
+            return (
+              <OpenLayersGraticule
+                key={layer.id}
+                zIndex={zIndex}
+                grid="projection"
+              />
+            );
+          }
+          if (layer.type === DATA_OUTLINE_LAYER_TYPE) {
+            return (
+              <OpenLayersDataOutline
+                key={layer.id}
+                mapId={mapId}
+                zIndex={zIndex}
+              />
+            );
+          }
+          return <OpenLayersLayer key={layer.id} {...layer} zIndex={zIndex} />;
+        })}
+      <MapPin
         displayMapPin={isGetFeatureInfoActive}
         mapPinLocation={mapPinLocation}
         selectLocation={(location) => {

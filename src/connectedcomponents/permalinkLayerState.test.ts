@@ -10,7 +10,19 @@ import {
   parseLayerDimensions,
   formatAutoUpdate,
   parseAutoUpdate,
+  formatPanelWidths,
+  formatPin,
+  formatRiskNested,
+  parsePanelWidths,
+  formatTool,
+  parsePin,
+  parseRiskNested,
+  parseTool,
 } from './permalinkLayerState';
+import {
+  DEFAULT_BASE_LAYERS,
+  REPLACED_BASE_LAYER_IDS,
+} from '../utils/baseLayerPresets';
 
 const layer = (
   id: string,
@@ -137,6 +149,30 @@ describe('baselayers', () => {
     ]);
   });
 
+  it('reads the id of a preset that has been replaced as its replacement', () => {
+    const ids = DEFAULT_BASE_LAYERS.map((baseLayer) => baseLayer.id);
+
+    // The latitude/longitude lines every 10 degrees, once an image from
+    // the server: now the ones the viewer draws itself.
+    expect(
+      parseBaseLayers('baselayer-osm,overlay-graticules10', [
+        'baselayer-osm',
+        'overlay-graticule',
+      ]),
+    ).toEqual(['baselayer-osm', 'overlay-graticule']);
+    expect(parseBaseLayers('overlay-graticules10', ids)).toEqual([
+      'overlay-graticule',
+    ]);
+    // Once, when a link names both.
+    expect(
+      parseBaseLayers('overlay-graticules10,overlay-graticule', ids),
+    ).toEqual(['overlay-graticule']);
+    Object.entries(REPLACED_BASE_LAYER_IDS).forEach(([gone, replacement]) => {
+      expect(ids).not.toContain(gone);
+      expect(ids).toContain(replacement);
+    });
+  });
+
   it("writes and reads 'none' for everything switched off", () => {
     expect(
       formatBaseLayers(
@@ -192,5 +228,157 @@ describe('autoupdate', () => {
   it('ignores entries it cannot read, and a missing parameter', () => {
     expect(parseAutoUpdate('1,x,-2,')).toEqual([1]);
     expect(parseAutoUpdate(null)).toEqual([]);
+  });
+});
+
+describe('tool', () => {
+  it('names the tab the tool panel shows, and the subtab of Queries', () => {
+    expect(formatTool('Legend', 'GetFeatureInfo')).toBe('Legend');
+    expect(formatTool('Query', 'RiskProfiles')).toBe('Query$RiskProfiles');
+    expect(parseTool('Legend')).toEqual({ tab: 'Legend' });
+    expect(parseTool('Query$RiskProfiles')).toEqual({
+      tab: 'Query',
+      subTab: 'RiskProfiles',
+    });
+  });
+
+  it('writes nothing while the panel shows what it opens with', () => {
+    expect(formatTool('AUTOWMS', 'GetFeatureInfo')).toBeUndefined();
+    // The subtab doesn't show under another tab.
+    expect(formatTool('AUTOWMS', 'RiskProfiles')).toBeUndefined();
+    expect(formatTool('Legend', 'RiskProfiles')).toBe('Legend');
+    expect(formatTool('Query', 'GetFeatureInfo')).toBe('Query');
+  });
+
+  it('reads names whatever their case', () => {
+    expect(parseTool('query$riskprofiles')).toEqual({
+      tab: 'Query',
+      subTab: 'RiskProfiles',
+    });
+    expect(parseTool('autowms')).toEqual({ tab: 'AUTOWMS' });
+  });
+
+  it('leaves the panel alone without the parameter, or for a tab it does not have', () => {
+    expect(parseTool(null)).toBeUndefined();
+    expect(parseTool('')).toBeUndefined();
+    expect(parseTool('Settings')).toBeUndefined();
+    expect(parseTool('$RiskProfiles')).toBeUndefined();
+  });
+
+  it('ignores a subtab it does not have, and one under another tab', () => {
+    expect(parseTool('Query$Soundings')).toEqual({ tab: 'Query' });
+    expect(parseTool('Legend$RiskProfiles')).toEqual({ tab: 'Legend' });
+  });
+});
+
+describe('pin', () => {
+  const clicked = {
+    lon: 6.123456789,
+    lat: 49.6100004,
+    srs: 'EPSG:5041',
+    resolution: 1234.56789012345,
+    projectionX: 2400000,
+    projectionY: -2300000,
+  };
+
+  it('holds where the point is, and the projection and resolution it was clicked at', () => {
+    const param = formatPin(clicked);
+
+    expect(param).toBe('6.123457$49.61$EPSG:5041$1234.5679');
+    expect(parsePin(param ?? null)).toEqual({
+      lon: 6.123457,
+      lat: 49.61,
+      srs: 'EPSG:5041',
+      resolution: 1234.5679,
+    });
+  });
+
+  it('writes nothing without a point, or for one without what the requests need', () => {
+    expect(formatPin(undefined)).toBeUndefined();
+    expect(formatPin({ lon: 5, lat: 52 })).toBeUndefined();
+    expect(formatPin({ ...clicked, resolution: 0 })).toBeUndefined();
+    expect(formatPin({ ...clicked, lon: NaN })).toBeUndefined();
+  });
+
+  it('ignores a missing or unreadable value', () => {
+    [
+      null,
+      '',
+      '5$52',
+      '5$52$EPSG:3857',
+      'five$52$EPSG:3857$100',
+      '5$52$EPSG:3857$0',
+      '5$52$EPSG:3857$-1',
+      '5$95$EPSG:3857$100',
+      '5$52$$100',
+      '5$52$EPSG:3857$100$extra',
+    ].forEach((param) => {
+      expect(parsePin(param)).toBeUndefined();
+    });
+  });
+});
+
+describe('risknested', () => {
+  it("lists the layers whose 'Profiles contain each other' was used, by position, and reads them back", () => {
+    const layers = [
+      { ...layer('a', []), riskProfilesNested: true },
+      layer('b', []),
+      { ...layer('c', []), riskProfilesNested: false },
+    ];
+
+    const param = formatRiskNested(layers);
+
+    expect(param).toBe('0$1,2$0');
+    expect(parseRiskNested(param)).toEqual([
+      { layerIndex: 0, nested: true },
+      { layerIndex: 2, nested: false },
+    ]);
+  });
+
+  it('writes nothing while no checkbox was used', () => {
+    expect(formatRiskNested([layer('a', []), layer('b', [])])).toBe('');
+  });
+
+  it('ignores entries it cannot read, and a missing parameter', () => {
+    expect(parseRiskNested(null)).toEqual([]);
+    expect(parseRiskNested('x$1,1$yes,2,3$0')).toEqual([
+      { layerIndex: 3, nested: false },
+    ]);
+  });
+});
+
+describe('panelwidths', () => {
+  it("holds the open panels' widths as percentages of the window, to a tenth", () => {
+    const param = formatPanelWidths({ layers: 24.1234, tools: 31.96 });
+
+    expect(param).toBe('24.1$32');
+    expect(parsePanelWidths(param ?? null)).toEqual({
+      layers: 24.1,
+      tools: 32,
+    });
+  });
+
+  it('leaves a panel still at its default width empty, and writes nothing while both are', () => {
+    expect(formatPanelWidths({ tools: 40 })).toBe('$40');
+    expect(formatPanelWidths({ layers: 25 })).toBe('25$');
+    expect(formatPanelWidths({})).toBeUndefined();
+    expect(formatPanelWidths(undefined)).toBeUndefined();
+    expect(parsePanelWidths('$40')).toEqual({ layers: undefined, tools: 40 });
+    expect(parsePanelWidths('25$')).toEqual({ layers: 25, tools: undefined });
+  });
+
+  it('gives no width without the parameter, or for one that can not be a width', () => {
+    const none = { layers: undefined, tools: undefined };
+    expect(parsePanelWidths(null)).toEqual(none);
+    expect(parsePanelWidths('')).toEqual(none);
+    expect(parsePanelWidths('wide$narrow')).toEqual(none);
+    expect(parsePanelWidths('0$100')).toEqual(none);
+    expect(parsePanelWidths('-20$250')).toEqual(none);
+    // One that can, next to one that can't.
+    expect(parsePanelWidths('30$abc')).toEqual({
+      layers: 30,
+      tools: undefined,
+    });
+    expect(formatPanelWidths({ layers: NaN, tools: 120 })).toBeUndefined();
   });
 });

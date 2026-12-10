@@ -1,44 +1,78 @@
 import React from 'react';
-import { awbColors } from '../../application/appTheme';
-import { WMLayer } from '@opengeoweb/webmap';
 import { Button, TextField } from '@mui/material';
-import { setWMSExtensionUrl } from '../../utils/setWMSExtensionUrl';
+import { awbColors } from '../../application/appTheme';
+import { actions, useAppDispatch, useAppSelector } from '../../store/store';
+import { selectors } from '../../store/selectors';
+import { ViewerState } from '../../store/types';
+import {
+  ColorScaleRange,
+  parseColorScaleRange,
+} from '../../utils/colorScaleRange';
 
 interface WMSColorRangeSelectorProps {
-  wmLayer: WMLayer;
+  mapId: string;
+  layerId: string;
 }
-// The COLORSCALERANGE this layer currently requests (see updateColorRange
-// below), or 0-1 when it doesn't set one.
-const readColorScaleRange = (
-  wmLayer: WMLayer,
-): { min: string; max: string } => {
-  const url = wmLayer?.wmsextensions?.url || '';
-  const items = new URLSearchParams(url);
-  const colorScaleRangeItems = items.get('COLORSCALERANGE')?.trim().split(',');
-  return colorScaleRangeItems?.length === 2
-    ? { min: colorScaleRangeItems[0], max: colorScaleRangeItems[1] }
-    : { min: '0.000', max: '1.000' };
-};
 
+// What the fields show for a layer without a range of its own.
+const DEFAULT_RANGE: ColorScaleRange = { min: 0, max: 1 };
+
+// A layer's "Color range" tab: the values its colours run between. Applied,
+// the range is the layer's own (see AdagucLayer.colorScaleRange) and goes
+// along with its map and legend requests; reset, the layer is back to the
+// range of its style.
 const WMSColorRangeSelector = ({
-  wmLayer,
+  mapId,
+  layerId,
 }: WMSColorRangeSelectorProps): React.ReactElement => {
+  const dispatch = useAppDispatch();
+  const layerIndex = useAppSelector((state: ViewerState): number =>
+    selectors.getMapLayers(state, mapId).findIndex(({ id }) => id === layerId),
+  );
+  const range = useAppSelector(
+    (state: ViewerState): ColorScaleRange | undefined =>
+      selectors.getMapLayers(state, mapId).find(({ id }) => id === layerId)
+        ?.colorScaleRange,
+  );
   const [minValue, setMinValue] = React.useState(
-    () => readColorScaleRange(wmLayer).min,
+    String((range ?? DEFAULT_RANGE).min),
   );
   const [maxValue, setMaxValue] = React.useState(
-    () => readColorScaleRange(wmLayer).max,
+    String((range ?? DEFAULT_RANGE).max),
   );
+  // Whether the fields held something else than two numbers when last
+  // applied - until they're edited again.
+  const [isInvalid, setIsInvalid] = React.useState(false);
 
-  const updateColorRange = () => {
-    const minValueFloat = parseFloat(minValue).toFixed(3);
-    const maxValueFloat = parseFloat(maxValue).toFixed(3);
-    setMinValue(`${minValueFloat}`);
-    setMaxValue(`${maxValueFloat}`);
-    setWMSExtensionUrl(
-      wmLayer,
-      `&COLORSCALERANGE=${minValueFloat},${maxValueFloat}`,
+  const updateColorRange = (): void => {
+    const typedRange = parseColorScaleRange(minValue, maxValue);
+    setIsInvalid(!typedRange);
+    if (!typedRange || layerIndex === -1) {
+      return;
+    }
+    // As the numbers they were read as.
+    setMinValue(String(typedRange.min));
+    setMaxValue(String(typedRange.max));
+    dispatch(
+      actions.setLayerColorScaleRange({ mapId, layerIndex, range: typedRange }),
     );
+  };
+
+  const resetColorRange = (): void => {
+    setIsInvalid(false);
+    // Show what the layer now requests again, instead of the range that
+    // was just removed.
+    setMinValue(String(DEFAULT_RANGE.min));
+    setMaxValue(String(DEFAULT_RANGE.max));
+    if (layerIndex !== -1) {
+      dispatch(actions.setLayerColorScaleRange({ mapId, layerIndex }));
+    }
+  };
+
+  const applyOnEnter = (event: React.KeyboardEvent): void => {
+    if (event.code === 'Enter') {
+      updateColorRange();
+    }
   };
 
   return (
@@ -47,12 +81,12 @@ const WMSColorRangeSelector = ({
         label="Min value"
         value={minValue}
         variant="outlined"
-        onChange={(e) => setMinValue(e.target.value)}
-        onKeyUp={(event) => {
-          if (event.code === 'Enter') {
-            updateColorRange();
-          }
+        error={isInvalid}
+        onChange={(e) => {
+          setMinValue(e.target.value);
+          setIsInvalid(false);
         }}
+        onKeyUp={applyOnEnter}
       />
       <br />
       <br />
@@ -60,26 +94,17 @@ const WMSColorRangeSelector = ({
         label="Max value"
         value={maxValue}
         variant="outlined"
-        onChange={(e) => setMaxValue(e.target.value)}
-        onKeyUp={(event) => {
-          if (event.code === 'Enter') {
-            updateColorRange();
-          }
+        error={isInvalid}
+        helperText={isInvalid ? 'Give two numbers' : undefined}
+        onChange={(e) => {
+          setMaxValue(e.target.value);
+          setIsInvalid(false);
         }}
+        onKeyUp={applyOnEnter}
       />
       <br />
       <br />
-      <Button
-        variant="outlined"
-        onClick={() => {
-          setWMSExtensionUrl(wmLayer, '');
-          // Show what the layer now requests again, instead of the range
-          // that was just removed.
-          const { min, max } = readColorScaleRange(wmLayer);
-          setMinValue(min);
-          setMaxValue(max);
-        }}
-      >
+      <Button variant="outlined" onClick={resetColorRange}>
         Reset
       </Button>
       <Button variant="outlined" onClick={updateColorRange}>

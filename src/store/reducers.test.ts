@@ -1162,3 +1162,60 @@ describe('reducers.setPanelExpanded', () => {
     expect(state.toolsPanelIsExpanded).toBe(false);
   });
 });
+
+describe('reducers.setLayerColorScaleRange', () => {
+  const mapId = 'map1';
+  const buildState = (): AdagucMapsState => ({
+    services: {},
+    baseLayers: [],
+    maps: {
+      [mapId]: {
+        isAnimating: false,
+        isGetFeatureInfoActive: false,
+        isHistogramBoxSelectActive: false,
+        layers: [
+          {
+            id: 'layer-1',
+            name: 'air_temperature',
+            serviceUrl: 'http://localhost:8080/adagucserver',
+            style: 'default',
+            dimensions: [],
+            enabled: true,
+            opacity: 1,
+          },
+        ],
+        view: {
+          srs: 'EPSG:3857',
+          bbox: { left: -1, bottom: -1, right: 1, top: 1 },
+        },
+      },
+    },
+  });
+
+  it("gives a layer a colour range of its own, and takes it back to its style's without one", () => {
+    const state = buildState();
+
+    reducers.setLayerColorScaleRange(state, {
+      payload: { mapId, layerIndex: 0, range: { min: -5, max: 40 } },
+    });
+    expect(state.maps[mapId].layers[0].colorScaleRange).toEqual({
+      min: -5,
+      max: 40,
+    });
+
+    reducers.setLayerColorScaleRange(state, {
+      payload: { mapId, layerIndex: 0 },
+    });
+    expect(state.maps[mapId].layers[0]).not.toHaveProperty('colorScaleRange');
+  });
+
+  it('does nothing for a layer that is not there', () => {
+    const state = buildState();
+
+    reducers.setLayerColorScaleRange(state, {
+      payload: { mapId, layerIndex: 3, range: { min: 0, max: 1 } },
+    });
+
+    expect(state).toEqual(buildState());
+  });
+});

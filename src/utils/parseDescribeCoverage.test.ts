@@ -121,6 +121,31 @@ describe('parseDescribeCoverage', () => {
     ]);
   });
 
+  it("parses the coverage's area in lon/lat, when it is given", () => {
+    const coverage = parseDescribeCoverage(
+      parse(DESCRIBE_COVERAGE_XML),
+      'https://example.com/wcs?',
+    );
+    expect(coverage.lonLatBbox).toEqual({
+      left: -180.494446,
+      bottom: -90.488892,
+      right: 179.505554,
+      top: 89.511108,
+    });
+
+    const withoutIt = parseDescribeCoverage(
+      parse(
+        DESCRIBE_COVERAGE_XML.replace(
+          /<lonLatEnvelope[\s\S]*<\/lonLatEnvelope>/,
+          '',
+        ),
+      ),
+      'https://example.com/wcs?',
+    );
+    expect(withoutIt.lonLatBbox).toBeUndefined();
+    expect(withoutIt.name).toBe('data');
+  });
+
   it('throws when the response has no matching coverage (name missing)', () => {
     const emptyDoc = new DOMParser().parseFromString(
       '<CoverageDescription><ServiceExceptionReport/></CoverageDescription>',

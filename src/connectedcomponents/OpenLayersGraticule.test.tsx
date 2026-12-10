@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { render } from '@testing-library/react';
 import type Feature from 'ol/Feature';
+import type MultiLineString from 'ol/geom/MultiLineString';
 import type VectorLayer from 'ol/layer/Vector';
 import { Style } from 'ol/style';
 import { MapContext } from '@opengeoweb/webmap-react';
@@ -191,7 +192,36 @@ describe('graticuleFeatures', () => {
     expect(lineCount).toBeLessThanOrEqual(labelCount + 8);
   });
 
+  it('gives fewer lines for a coarser set, and more for a finer one', () => {
+    const count = (lineCount?: number): number =>
+      graticuleFeatures(europe, 'EPSG:3857', 'lonlat', lineCount).length;
+
+    expect(count(5)).toBeLessThan(count());
+    expect(count(20)).toBeGreaterThan(count());
+  });
+
+  it("gives the straight lines of the map's own projection when asked for that grid, in another colour", () => {
+    const features = graticuleFeatures(netherlands, 'EPSG:3857', 'projection');
+
+    const lines = features.filter(
+      (feature) => feature.getGeometry()?.getType() === 'MultiLineString',
+    );
+    expect(lines.length).toBeGreaterThan(10);
+    lines.forEach((line) => {
+      const [from, to] = (
+        line.getGeometry() as MultiLineString
+      ).getCoordinates()[0];
+      expect(from[0] === to[0] || from[1] === to[1]).toBe(true);
+    });
+    const colorOf = (feature: Feature): unknown =>
+      (feature.getStyle() as Style[])[1].getStroke()?.getColor();
+    expect(colorOf(lines[0])).not.toBe(
+      colorOf(graticuleFeatures(netherlands, 'EPSG:3857')[0]),
+    );
+  });
+
   it('gives nothing for an srs the viewer has no projection for', () => {
     expect(graticuleFeatures(europe, 'EPSG:9999')).toEqual([]);
+    expect(graticuleFeatures(europe, 'EPSG:9999', 'projection')).toEqual([]);
   });
 });

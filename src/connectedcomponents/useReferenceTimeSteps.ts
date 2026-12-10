@@ -20,6 +20,9 @@ const isTimeValue = (value: string | undefined): value is string =>
 // The selected time then stays if that run has it, or else moves to the
 // run's nearest step - without that counting as a time picked by hand (it
 // leaves auto-update on).
+//
+// A reference time the layer doesn't offer is replaced by its default one
+// first - see below.
 export const useReferenceTimeSteps = ({
   mapId,
   layerIndex,
@@ -44,6 +47,33 @@ export const useReferenceTimeSteps = ({
     const timeDimension = wmLayer?.getDimension('time');
     const referenceTimeDimension = wmLayer?.getDimension('reference_time');
     if (!wmLayer || !timeDimension || !referenceTimeDimension) {
+      return;
+    }
+    // A run the layer doesn't offer (any more): one from a permalink made
+    // before newer runs replaced it, or one that was dropped while the app
+    // was open. The layer's default run - its latest - takes its place,
+    // rather than time steps being worked out for a run that isn't there;
+    // this then runs again, for that one.
+    const offeredRun = referenceTimeDimension.getClosestValue(
+      referenceTime,
+      true,
+    );
+    if (isTimeValue(offeredRun) && offeredRun !== referenceTime) {
+      const { defaultValue } = referenceTimeDimension;
+      dispatch(
+        actions.changeLayerDimension({
+          mapId,
+          layerIndex,
+          dimensionName: 'reference_time',
+          dimensionValue:
+            isTimeValue(defaultValue) &&
+            referenceTimeDimension.getClosestValue(defaultValue, true) ===
+              defaultValue
+              ? defaultValue
+              : offeredRun,
+          fromReferenceTime: true,
+        }),
+      );
       return;
     }
     // Also on the WMLayer's own reference_time, which it reapplies itself

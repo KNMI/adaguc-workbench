@@ -206,6 +206,70 @@ describe('parseTimeSeriesResponse', () => {
     });
   });
 
+  // Real shape of a PASCAL risk layer's response (geoweb's adaguc-server):
+  // "radius", with its single value, sits between the profiles and time.
+  it('splits the dimension it is told to, reading through a singular dimension under it', () => {
+    const response = [
+      {
+        name: 'pascal-risks-ecmwf-wind-gust',
+        standard_name: 'probabilities',
+        units: '%',
+        dims: [
+          'reference_time',
+          'time_window',
+          'risk_profile',
+          'radius',
+          'time',
+        ],
+        data: {
+          '2026-12-10T00:00:00Z': {
+            '1': {
+              'Wind gusts gte 75 kmh.': {
+                '0.1': {
+                  '2026-12-10T01:00:00Z': '8.000000',
+                  '2026-12-10T02:00:00Z': '12.000000',
+                },
+              },
+              'Wind gusts gte 90 kmh.': {
+                '0.1': {
+                  '2026-12-10T01:00:00Z': '0.000000',
+                  '2026-12-10T02:00:00Z': '2.000000',
+                },
+              },
+            },
+          },
+        },
+      },
+    ];
+
+    expect(
+      parseTimeSeriesResponse(response, new Set(['risk_profile'])),
+    ).toEqual({
+      standardName: 'probabilities',
+      units: '%',
+      seriesDimensionName: 'risk_profile',
+      series: [
+        {
+          seriesName: 'Wind gusts gte 75 kmh.',
+          points: [
+            { time: '2026-12-10T01:00:00Z', value: 8 },
+            { time: '2026-12-10T02:00:00Z', value: 12 },
+          ],
+        },
+        {
+          seriesName: 'Wind gusts gte 90 kmh.',
+          points: [
+            { time: '2026-12-10T01:00:00Z', value: 0 },
+            { time: '2026-12-10T02:00:00Z', value: 2 },
+          ],
+        },
+      ],
+    });
+    // Not a series dimension by default: the TimeSeries subtab keeps
+    // charting the one profile the layer is set to.
+    expect(parseTimeSeriesResponse(response)?.series).toHaveLength(1);
+  });
+
   it('orders percentile/member series numerically, not lexicographically', () => {
     const response = [
       {

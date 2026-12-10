@@ -21,15 +21,21 @@ vi.mock('@opengeoweb/webmap-react', async () => {
   return {
     // Reads the context value back out and exposes it, so a test can
     // verify what AnimatedMapLayer actually provides through it. Also
-    // exposes the extentRatio it was given, so a test can verify what
-    // getLayerProps actually passed through.
-    OpenLayersLayer: (props: { extentRatio?: number }) => {
+    // exposes the extentRatio and httpOptions it was given, so a test can
+    // verify what getLayerProps actually passed through.
+    OpenLayersLayer: (props: {
+      extentRatio?: number;
+      httpOptions?: { queryParams?: Record<string, string> };
+    }) => {
       const timeContextValue = ReactLib.useContext(MockTimeContext);
       return ReactLib.createElement(
         'div',
         {
           'data-testid': 'time-context-value',
           'data-extent-ratio': props.extentRatio,
+          'data-query-params': JSON.stringify(
+            props.httpOptions?.queryParams ?? null,
+          ),
         },
         JSON.stringify(timeContextValue),
       );
@@ -62,9 +68,10 @@ const tickAt = (time: string): AnimationTick => ({
 const layerElement = (
   isAnimating: boolean,
   animationTick: AnimationTick | null,
+  shownLayer: AdagucLayer = layer,
 ): React.ReactElement => (
   <ReduxMapLayer
-    layer={layer}
+    layer={shownLayer}
     mapId="map1"
     layerIndex={0}
     zIndex={1}
@@ -85,16 +92,17 @@ let mockDispatch: MockInstance;
 const renderLayer = (
   isAnimating: boolean,
   animationTick: AnimationTick | null = null,
+  shownLayer: AdagucLayer = layer,
 ): ReturnType<typeof render> => {
   store = createAppStore({
     viewer: {
-      maps: { map1: emptyMap({ isAnimating, layers: [layer] }) },
+      maps: { map1: emptyMap({ isAnimating, layers: [shownLayer] }) },
       services: {},
       baseLayers: [],
     },
   });
   mockDispatch = vi.spyOn(store, 'dispatch');
-  return render(layerElement(isAnimating, animationTick), {
+  return render(layerElement(isAnimating, animationTick, shownLayer), {
     wrapper: ({ children }) => <Provider store={store}>{children}</Provider>,
   });
 };
@@ -227,5 +235,34 @@ describe('ReduxMapLayer animation sync', () => {
     expect(
       animatedContainer.querySelector('[data-testid="time-context-value"]'),
     ).toHaveAttribute('data-extent-ratio', '1');
+  });
+
+  it("asks for a layer's own colour range with its map requests, static or animating - and for nothing extra without one", () => {
+    const ranged: AdagucLayer = {
+      ...layer,
+      colorScaleRange: { min: -5, max: 40 },
+    };
+    const queryParamsOf = (container: HTMLElement): string | null | undefined =>
+      container
+        .querySelector('[data-testid="time-context-value"]')
+        ?.getAttribute('data-query-params');
+
+    const staticRender = renderLayer(false, null, ranged);
+    expect(queryParamsOf(staticRender.container)).toBe(
+      '{"COLORSCALERANGE":"-5,40"}',
+    );
+    staticRender.unmount();
+
+    const animatedRender = renderLayer(
+      true,
+      tickAt('2025-01-01T00:00:00Z'),
+      ranged,
+    );
+    expect(queryParamsOf(animatedRender.container)).toBe(
+      '{"COLORSCALERANGE":"-5,40"}',
+    );
+    animatedRender.unmount();
+
+    expect(queryParamsOf(renderLayer(false, null).container)).toBe('null');
   });
 });

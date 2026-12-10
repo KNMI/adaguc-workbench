@@ -1,10 +1,12 @@
 import { LayerType } from '@opengeoweb/webmap';
 import { AdagucBaseLayer } from '../store/types';
 
-// The `type` of the overlay the viewer draws itself, rather than a server.
+// The `type`s of the overlays the viewer draws itself, rather than a server.
 export const GRATICULE_LAYER_TYPE = 'graticule';
+export const PROJECTION_GRID_LAYER_TYPE = 'projectiongrid';
+export const DATA_OUTLINE_LAYER_TYPE = 'dataoutline';
 
-// KNMI's WMS for overlays: borders, graticules, ...
+// KNMI's WMS for overlays: country borders, ...
 const BASELAYERS_SERVICE =
   'https://geoservices.knmi.nl/wms?DATASET=baselayers&';
 
@@ -135,23 +137,62 @@ export const DEFAULT_BASE_LAYERS: AdagucBaseLayer[] = [
     layerType: LayerType.overLayer,
     enabled: false,
   },
+  // Not images from a server like the other overlays: drawn in the
+  // browser (see OpenLayersGraticule), so their lines can follow the view
+  // - about `lineCount` meridians and as many parallels at any zoom level.
   {
-    id: 'overlay-graticules10',
-    name: 'graticules10',
-    title: 'Latitude/longitude lines (every 10°)',
-    format: 'image/png',
-    service: BASELAYERS_SERVICE,
+    id: 'overlay-graticule-coarse',
+    name: 'graticule-coarse',
+    title: 'Latitude/longitude lines (coarse)',
+    type: GRATICULE_LAYER_TYPE,
+    lineCount: 5,
     layerType: LayerType.overLayer,
     enabled: false,
   },
-  // Not an image from a server like the other overlays: drawn in the
-  // browser (see OpenLayersGraticule), so its lines can follow the view.
   {
     id: 'overlay-graticule',
     name: 'graticule',
-    title: 'Latitude/longitude lines (follow the zoom level)',
+    title: 'Latitude/longitude lines',
     type: GRATICULE_LAYER_TYPE,
+    lineCount: 10,
+    layerType: LayerType.overLayer,
+    enabled: false,
+  },
+  {
+    id: 'overlay-graticule-fine',
+    name: 'graticule-fine',
+    title: 'Latitude/longitude lines (fine)',
+    type: GRATICULE_LAYER_TYPE,
+    lineCount: 20,
+    layerType: LayerType.overLayer,
+    enabled: false,
+  },
+  // Drawn in the same way, but straight: the lines of a round x or y of
+  // the projection the map is in, rather than of latitude and longitude.
+  {
+    id: 'overlay-projectiongrid',
+    name: 'projectiongrid',
+    title: 'Grid lines of the map projection',
+    type: PROJECTION_GRID_LAYER_TYPE,
+    layerType: LayerType.overLayer,
+    enabled: false,
+  },
+  // Also drawn in the browser (see OpenLayersDataOutline): a line around
+  // the area each data layer on the map covers.
+  {
+    id: 'overlay-dataoutline',
+    name: 'dataoutline',
+    title: 'Outline of the data layers',
+    type: DATA_OUTLINE_LAYER_TYPE,
     layerType: LayerType.overLayer,
     enabled: false,
   },
 ];
+
+// Presets that are gone, by the id of the one that took their place: what
+// an older permalink asks for is shown with what there is now.
+// - overlay-graticules10: latitude/longitude lines every 10 degrees, as an
+//   image from the server.
+export const REPLACED_BASE_LAYER_IDS: Record<string, string> = {
+  'overlay-graticules10': 'overlay-graticule',
+};

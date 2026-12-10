@@ -140,6 +140,34 @@ describe('LegendPanel', () => {
     );
   });
 
+  it("asks for the legend of a layer's own colour range, once it has one", async () => {
+    mockGetWMLayerById.mockReturnValue(makeMockWMLayer('style-a'));
+
+    const store = renderPanel(buildState([makeLayer({ style: 'style-a' })]));
+    const legend = await screen.findByAltText('Legend for layer-1');
+    expect(legend).toHaveAttribute('src', 'https://example.com/legend-a.png');
+
+    act(() => {
+      store.dispatch(
+        actions.setLayerColorScaleRange({
+          mapId,
+          layerIndex: 0,
+          range: { min: -5, max: 40 },
+        }),
+      );
+    });
+    expect(legend).toHaveAttribute(
+      'src',
+      'https://example.com/legend-a.png?COLORSCALERANGE=-5,40',
+    );
+
+    // And of its style's own range again, once that is reset.
+    act(() => {
+      store.dispatch(actions.setLayerColorScaleRange({ mapId, layerIndex: 0 }));
+    });
+    expect(legend).toHaveAttribute('src', 'https://example.com/legend-a.png');
+  });
+
   it('updates the legend image when the layer style changes, even if nothing else has synced the WMLayer yet', async () => {
     const wmLayer = makeMockWMLayer('style-a');
     mockGetWMLayerById.mockReturnValue(wmLayer);

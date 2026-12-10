@@ -307,6 +307,122 @@ describe('handleWindowLocationQueryString', () => {
     ]);
   });
 
+  it('gives the side panels the widths a permalink has, and leaves them alone without', async () => {
+    setUrl(`${TWO_LAYERS}&panelwidths=22.5%2431`);
+    const sized = await dispatchedActionsFor();
+    expect(sized).toContainEqual(
+      actions.setPanelWidths({ layers: 22.5, tools: 31 }),
+    );
+
+    // One panel's only: the other keeps the width it has.
+    setUrl(`${TWO_LAYERS}&panelwidths=%2440`);
+    const one = await dispatchedActionsFor();
+    expect(one).toContainEqual(
+      actions.setPanelWidths({ layers: undefined, tools: 40 }),
+    );
+
+    for (const search of [TWO_LAYERS, `${TWO_LAYERS}&panelwidths=wide`]) {
+      setUrl(search);
+      const plain = await dispatchedActionsFor();
+      expect(
+        plain.some((action) => action.type === actions.setPanelWidths.type),
+      ).toBe(false);
+    }
+  });
+
+  it('opens the tool panel at the tab and subtab a permalink names', async () => {
+    setUrl(`${TWO_LAYERS}&tool=Query%24RiskProfiles`);
+
+    const dispatched = await dispatchedActionsFor();
+
+    expect(dispatched).toContainEqual(
+      actions.setToolTab({ tab: 'Query', subTab: 'RiskProfiles' }),
+    );
+  });
+
+  it('puts the pin back where a permalink has it, as the point clicked on the map', async () => {
+    setUrl(`${TWO_LAYERS}&pin=6.13%2449.61%24EPSG%3A3857%241222.99`);
+
+    const dispatched = await dispatchedActionsFor();
+
+    const pinned = dispatched.find(
+      (action) => action.type === actions.setMapPinLocation.type,
+    )?.payload as {
+      mapId: string;
+      location: Record<string, number | string>;
+    };
+    expect(pinned.mapId).toBe(mapId);
+    expect(pinned.location).toMatchObject({
+      lon: 6.13,
+      lat: 49.61,
+      srs: 'EPSG:3857',
+      resolution: 1222.99,
+    });
+    // Where that is on the map it was clicked on - what the requests for
+    // the point are made with.
+    expect(pinned.location.projectionX).toBeCloseTo(682388.5, 0);
+    expect(pinned.location.projectionY).toBeCloseTo(6379006.7, 0);
+  });
+
+  it('leaves the pin out for a projection it does not know, or an unreadable one', async () => {
+    for (const pin of ['6.13%2449.61%24EPSG%3A99999%241222.99', 'nonsense']) {
+      setUrl(`${TWO_LAYERS}&pin=${pin}`);
+
+      const dispatched = await dispatchedActionsFor();
+
+      expect(
+        dispatched.some(
+          (action) => action.type === actions.setMapPinLocation.type,
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it("restores the risk profile charts' colours and each layer's 'Profiles contain each other'", async () => {
+    setUrl(`${TWO_LAYERS}&riskcolors=warning-codes&risknested=1%241`);
+
+    const dispatched = await dispatchedActionsFor();
+
+    expect(dispatched).toContainEqual(
+      actions.setRiskProfileColors({
+        schemeId: 'warning-codes',
+      }),
+    );
+    expect(dispatched).toContainEqual(
+      actions.setLayerRiskProfilesNested({
+        mapId,
+        layerIndex: 1,
+        nested: true,
+      }),
+    );
+  });
+
+  it('ignores a colour scheme it does not have', async () => {
+    setUrl(`${TWO_LAYERS}&riskcolors=neon`);
+
+    const dispatched = await dispatchedActionsFor();
+
+    expect(
+      dispatched.some(
+        (action) => action.type === actions.setRiskProfileColors.type,
+      ),
+    ).toBe(false);
+  });
+
+  it('leaves the tool panel, the pin and the chart options alone for an older permalink, without them', async () => {
+    setUrl(`${TWO_LAYERS}&layerdims=0%24time%242026-07-08T12%3A00%3A00Z%241`);
+
+    const dispatched = await dispatchedActionsFor();
+
+    const types = dispatched.map((action) => action.type);
+    expect(types).not.toContain(actions.setToolTab.type);
+    expect(types).not.toContain(actions.setMapPinLocation.type);
+    expect(types).not.toContain(actions.setRiskProfileColors.type);
+    expect(types).not.toContain(actions.setLayerRiskProfilesNested.type);
+    // What it does have still applies.
+    expect(types).toContain(actions.changeLayerDimension.type);
+  });
+
   it('does not dispatch requestSetProjection when srs or bbox is missing', () => {
     setUrl('?bbox=-1,-2,3,4');
     const dispatch = vi.fn();
@@ -476,5 +592,123 @@ describe('makePermaLink', () => {
     expect(link).not.toContain('undefined');
     expect(params.get('dims')).toBe('elevation$850');
     expect(params.get('layerdims')).toBe('0$elevation$850$0');
+  });
+
+  describe('what the tool panel shows', () => {
+    const riskLayer = {
+      id: 'layer-risk',
+      name: 'pascal-risks-ecmwf-visibility',
+      serviceUrl: 'https://example.com/wms?',
+      style: 'probabilities',
+      enabled: true,
+      opacity: 1,
+      dimensions: [],
+    };
+    const map: AdagucMap = {
+      isAnimating: false,
+      isGetFeatureInfoActive: true,
+      isHistogramBoxSelectActive: false,
+      layers: [{ ...riskLayer, riskProfilesNested: true }],
+      view: {
+        srs: 'EPSG:5041',
+        bbox: { left: -1, bottom: -2, right: 3, top: 4 },
+      },
+      mapPinLocation: {
+        lon: 6.13,
+        lat: 49.61,
+        srs: 'EPSG:5041',
+        resolution: 1222.99,
+        projectionX: 2415000,
+        projectionY: -2385000,
+      },
+    };
+    const paramsOf = (link: string): URLSearchParams =>
+      new URL(link).searchParams;
+
+    it('writes the tab and subtab, the pin, and the risk profile chart options', () => {
+      const params = paramsOf(
+        makePermaLink(map, DEFAULT_BASE_LAYERS, undefined, {
+          tab: 'Query',
+          subTab: 'RiskProfiles',
+          riskProfileColors: 'warning-codes',
+        }),
+      );
+
+      expect(params.get('tool')).toBe('Query$RiskProfiles');
+      expect(params.get('pin')).toBe('6.13$49.61$EPSG:5041$1222.99');
+      expect(params.get('riskcolors')).toBe('warning-codes');
+      expect(params.get('risknested')).toBe('0$1');
+    });
+
+    it('writes the colours only while the risk profile charts are the ones showing', () => {
+      const params = paramsOf(
+        makePermaLink(map, DEFAULT_BASE_LAYERS, undefined, {
+          tab: 'Query',
+          subTab: 'TimeSeries',
+          riskProfileColors: 'warning-codes',
+        }),
+      );
+
+      expect(params.get('tool')).toBe('Query$TimeSeries');
+      expect(params.has('riskcolors')).toBe(false);
+    });
+
+    it('keeps everything an older version reads exactly as it was', () => {
+      const plain = makePermaLink(map, DEFAULT_BASE_LAYERS, {
+        layers: true,
+        tools: true,
+      });
+      const withTools = makePermaLink(
+        map,
+        DEFAULT_BASE_LAYERS,
+        { layers: true, tools: true },
+        { tab: 'Query', subTab: 'RiskProfiles', riskProfileColors: 'x' },
+      );
+
+      // Only added to, at the end.
+      const shared = plain.slice(0, plain.indexOf('&pin='));
+      expect(withTools.startsWith(shared)).toBe(true);
+      ['srs', 'bbox', 'service', 'layer', 'selected', 'dims'].forEach(
+        (name) => {
+          expect(paramsOf(withTools).get(name)).toBe(paramsOf(plain).get(name));
+        },
+      );
+    });
+
+    it("writes the side panels' widths once they have one", () => {
+      const widthsIn = (panels: Parameters<typeof makePermaLink>[2]) =>
+        paramsOf(makePermaLink(map, DEFAULT_BASE_LAYERS, panels)).get(
+          'panelwidths',
+        );
+
+      expect(
+        widthsIn({
+          layers: true,
+          tools: true,
+          widths: { layers: 24.12, tools: 31.96 },
+        }),
+      ).toBe('24.1$32');
+      // Also while a panel is collapsed: its width for when it is opened.
+      expect(
+        widthsIn({ layers: true, tools: false, widths: { tools: 40 } }),
+      ).toBe('$40');
+      expect(widthsIn({ layers: true, tools: true })).toBeNull();
+      expect(widthsIn({ layers: true, tools: true, widths: {} })).toBeNull();
+    });
+
+    it('writes none of it for a map with nothing to tell', () => {
+      const params = paramsOf(
+        makePermaLink(
+          { ...map, layers: [riskLayer], mapPinLocation: undefined },
+          DEFAULT_BASE_LAYERS,
+          undefined,
+          { tab: 'AUTOWMS', subTab: 'GetFeatureInfo', riskProfileColors: 'x' },
+        ),
+      );
+
+      ['tool', 'pin', 'riskcolors', 'risknested'].forEach((name) => {
+        expect(params.has(name)).toBe(false);
+      });
+    });
   });
 });

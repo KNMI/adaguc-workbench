@@ -83,12 +83,6 @@ vi.mock('recharts', async () => {
     CartesianGrid: () => null,
     ReferenceLine: () => null,
     Tooltip: () => null,
-    // QueryPanel passes its own SeriesLegend element (a real component,
-    // not part of recharts) as `content` - rendering it as-is here, like
-    // recharts' own `isValidElement(content)` branch does, lets these
-    // tests interact with the real legend buttons it produces.
-    Legend: ({ content }: any) =>
-      ReactLib.isValidElement(content) ? content : null,
   };
   /* eslint-enable
      @typescript-eslint/no-unsafe-call,
@@ -1009,8 +1003,8 @@ describe('QueryPanel', () => {
     });
 
     await screen.findByTestId('line-1');
-    const legendItem1 = screen.getByRole('button', { name: 'member 1' });
-    const legendItem2 = screen.getByRole('button', { name: 'member 2' });
+    const legendItem1 = screen.getByRole('button', { name: /^member 1\b/ });
+    const legendItem2 = screen.getByRole('button', { name: /^member 2\b/ });
     expect(screen.getByTestId('line-1')).toHaveAttribute(
       'data-stroke-opacity',
       '1',
@@ -1068,8 +1062,8 @@ describe('QueryPanel', () => {
       fireEvent.click(screen.getByRole('button', { name: 'TimeSeries' }));
     });
     await screen.findByTestId('line-1');
-    const legendItem1 = screen.getByRole('button', { name: 'member 1' });
-    const legendItem2 = screen.getByRole('button', { name: 'member 2' });
+    const legendItem1 = screen.getByRole('button', { name: /^member 1\b/ });
+    const legendItem2 = screen.getByRole('button', { name: /^member 2\b/ });
 
     fireEvent.click(legendItem2);
     expect(screen.getByTestId('line-1')).toHaveAttribute(
@@ -1131,9 +1125,9 @@ describe('QueryPanel', () => {
       fireEvent.click(screen.getByRole('button', { name: 'TimeSeries' }));
     });
     await screen.findByTestId('line-1');
-    const legendItem1 = screen.getByRole('button', { name: 'member 1' });
-    const legendItem2 = screen.getByRole('button', { name: 'member 2' });
-    const legendItem3 = screen.getByRole('button', { name: 'member 3' });
+    const legendItem1 = screen.getByRole('button', { name: /^member 1\b/ });
+    const legendItem2 = screen.getByRole('button', { name: /^member 2\b/ });
+    const legendItem3 = screen.getByRole('button', { name: /^member 3\b/ });
 
     // Pinning a second entry adds to the pinned set rather than replacing
     // the first one.

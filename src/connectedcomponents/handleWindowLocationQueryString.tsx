@@ -1,3 +1,5 @@
+import { fromLonLat, get as getOlProjection } from 'ol/proj';
+import { MapLocation } from '@opengeoweb/webmap-react';
 import { getWMLayer } from '../utils/getWMLayer';
 import {
   PermalinkLayer,
@@ -6,21 +8,70 @@ import {
 } from '../utils/permalinkView';
 import { AppThunkDispatch, actions } from '../store/store';
 import { thunks } from '../store/thunks';
-import { AdagucBaseLayer, AdagucMap } from '../store/types';
+import {
+  AdagucBaseLayer,
+  AdagucMap,
+  AdagucQuerySubTab,
+  AdagucToolTab,
+} from '../store/types';
 import { DEFAULT_BASE_LAYERS } from '../utils/baseLayerPresets';
+import { findRiskProfileColorScheme } from '../utils/riskProfileColorChoice';
 import {
   formatAnimation,
   formatAutoUpdate,
   formatBaseLayers,
   formatCollapsedPanels,
   formatLayerDimensions,
+  formatPanelWidths,
+  formatPin,
+  formatRiskNested,
+  formatTool,
   PanelsExpanded,
   parseAnimation,
   parseAutoUpdate,
   parseBaseLayers,
   parseCollapsedPanels,
   parseLayerDimensions,
+  parsePanelWidths,
+  parsePin,
+  parseRiskNested,
+  parseTool,
+  PermalinkPin,
 } from './permalinkLayerState';
+
+// What the tool panel shows, for a permalink to carry (see makePermaLink).
+export interface PermalinkTools {
+  tab: AdagucToolTab;
+  subTab: AdagucQuerySubTab;
+  // The RiskProfiles charts' colour scheme, by its id.
+  riskProfileColors?: string;
+}
+
+// A permalink's pin as the point clicked on the map it stands for: also
+// where that is in the projection it was clicked in, which the requests
+// for a point are made with. Undefined for a projection this viewer
+// doesn't know, or one the point isn't in.
+const toMapLocation = (pin: PermalinkPin): MapLocation | undefined => {
+  try {
+    if (!getOlProjection(pin.srs)) {
+      return undefined;
+    }
+    const [projectionX, projectionY] = fromLonLat([pin.lon, pin.lat], pin.srs);
+    if (!Number.isFinite(projectionX) || !Number.isFinite(projectionY)) {
+      return undefined;
+    }
+    return {
+      lon: pin.lon,
+      lat: pin.lat,
+      srs: pin.srs,
+      resolution: pin.resolution,
+      projectionX,
+      projectionY,
+    };
+  } catch {
+    return undefined;
+  }
+};
 
 const URLEncode = (value: string): string => encodeURIComponent(value);
 
@@ -81,6 +132,30 @@ export const applyPermalink = (
   parseCollapsedPanels(lowerCaseUrlParams.get('collapsed')).forEach((panel) => {
     dispatch(actions.setPanelExpanded({ panel, expanded: false }));
   });
+
+  const panelWidths = parsePanelWidths(lowerCaseUrlParams.get('panelwidths'));
+  if (panelWidths.layers !== undefined || panelWidths.tools !== undefined) {
+    dispatch(actions.setPanelWidths(panelWidths));
+  }
+
+  // What the tool panel shows, and the point its charts are for. Each is
+  // left as it is by a link without it - an older one, or one made with
+  // nothing to tell.
+  const tool = parseTool(lowerCaseUrlParams.get('tool'));
+  if (tool) {
+    dispatch(actions.setToolTab(tool));
+  }
+  const pin = parsePin(lowerCaseUrlParams.get('pin'));
+  const pinLocation = pin && toMapLocation(pin);
+  if (pinLocation) {
+    dispatch(actions.setMapPinLocation({ mapId, location: pinLocation }));
+  }
+  const riskProfileColors = findRiskProfileColorScheme(
+    lowerCaseUrlParams.get('riskcolors'),
+  );
+  if (riskProfileColors) {
+    dispatch(actions.setRiskProfileColors({ schemeId: riskProfileColors.id }));
+  }
 
   const layerList = parsePermalinkLayers(lowerCaseUrlParams);
 
@@ -185,6 +260,21 @@ export const applyPermalink = (
         );
       }
 
+      parseRiskNested(lowerCaseUrlParams.get('risknested')).forEach(
+        ({ layerIndex, nested }) => {
+          const mapLayerIndex = toLayerIndex(layerIndex);
+          if (mapLayerIndex !== undefined) {
+            dispatch(
+              actions.setLayerRiskProfilesNested({
+                mapId,
+                layerIndex: mapLayerIndex,
+                nested,
+              }),
+            );
+          }
+        },
+      );
+
       // Last: any time set above would otherwise switch it off again.
       parseAutoUpdate(lowerCaseUrlParams.get('autoupdate')).forEach(
         (urlIndex) => {
@@ -218,6 +308,8 @@ export const makePermaLink = (
   baseLayers?: AdagucBaseLayer[],
   // Which side panels are open - only collapsed ones go into the link.
   panels?: PanelsExpanded,
+  // What the tool panel shows - left out of the link when not given.
+  tools?: PermalinkTools,
 ): string => {
   if (!map) return '';
   // origin alone drops the path the app is actually served under - fine on
@@ -260,6 +352,12 @@ export const makePermaLink = (
   const layerDimensions = formatLayerDimensions(layers);
   const animation = formatAnimation(map);
   const autoUpdate = formatAutoUpdate(layers);
+  const tool = tools && formatTool(tools.tab, tools.subTab);
+  const pin = formatPin(map.mapPinLocation);
+  const isShowingRiskProfiles =
+    tools?.tab === 'Query' && tools.subTab === 'RiskProfiles';
+  const riskNested = formatRiskNested(layers);
+  const panelWidths = formatPanelWidths(panels?.widths);
   const layerStateLink =
     (layerDimensions ? `&layerdims=${URLEncode(layerDimensions)}` : '') +
     (animation ? `&animate=${URLEncode(animation)}` : '') +
@@ -269,6 +367,13 @@ export const makePermaLink = (
       : '') +
     (panels && formatCollapsedPanels(panels)
       ? `&collapsed=${URLEncode(formatCollapsedPanels(panels))}`
-      : '');
+      : '') +
+    (panelWidths ? `&panelwidths=${URLEncode(panelWidths)}` : '') +
+    (tool ? `&tool=${URLEncode(tool)}` : '') +
+    (pin ? `&pin=${URLEncode(pin)}` : '') +
+    (isShowingRiskProfiles && tools.riskProfileColors
+      ? `&riskcolors=${URLEncode(tools.riskProfileColors)}`
+      : '') +
+    (riskNested ? `&risknested=${URLEncode(riskNested)}` : '');
   return `${currentOrigin}?${projectionLink}&${serviceLink}&layer=${layersLink}&selected=0&dims=${dimsLink}${layerStateLink}`;
 };

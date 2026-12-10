@@ -22,7 +22,16 @@ import { makePermaLink } from './handleWindowLocationQueryString';
 import { CopyToClipBoard } from './CopyToClipBoard';
 import { useAppSelector } from '../store/store';
 import { MAP_ID } from '../store/mapId';
-import { ViewerState, AdagucBaseLayer, AdagucMap } from '../store/types';
+import {
+  ViewerState,
+  AdagucBaseLayer,
+  AdagucMap,
+  AdagucQuerySubTab,
+  AdagucToolTab,
+  DEFAULT_QUERY_SUB_TAB,
+  DEFAULT_TOOL_TAB,
+} from '../store/types';
+import { readStoredColorScheme } from '../utils/riskProfileColorChoice';
 
 const SHARE_TITLE = 'Adaguc Workbench';
 
@@ -48,13 +57,43 @@ const AdagucCreatePermalinkDialog = ({
     (state: ViewerState): boolean =>
       state?.viewer?.toolsPanelIsExpanded ?? true,
   );
+  const layerPanelWidth = useAppSelector(
+    (state: ViewerState): number | undefined => state?.viewer?.layerPanelWidth,
+  );
+  const toolsPanelWidth = useAppSelector(
+    (state: ViewerState): number | undefined => state?.viewer?.toolsPanelWidth,
+  );
+  const toolTab = useAppSelector(
+    (state: ViewerState): AdagucToolTab =>
+      state?.viewer?.toolTab ?? DEFAULT_TOOL_TAB,
+  );
+  const querySubTab = useAppSelector(
+    (state: ViewerState): AdagucQuerySubTab =>
+      state?.viewer?.querySubTab ?? DEFAULT_QUERY_SUB_TAB,
+  );
+  const riskProfileColors = useAppSelector(
+    (state: ViewerState): string | undefined =>
+      state?.viewer?.riskProfileColors,
+  );
   // Only while open: the dialog is always mounted, and this would otherwise
   // run on every change to the map.
   const link = isDialogOpen
-    ? makePermaLink(map, baseLayers, {
-        layers: layerPanelIsExpanded,
-        tools: toolsPanelIsExpanded,
-      })
+    ? makePermaLink(
+        map,
+        baseLayers,
+        {
+          layers: layerPanelIsExpanded,
+          tools: toolsPanelIsExpanded,
+          widths: { layers: layerPanelWidth, tools: toolsPanelWidth },
+        },
+        {
+          tab: toolTab,
+          subTab: querySubTab,
+          // The colours the charts show: those picked or brought by a
+          // link, or else the ones this browser remembers.
+          riskProfileColors: riskProfileColors ?? readStoredColorScheme().id,
+        },
+      )
     : '';
 
   // Anchors the fallback share menu (Email/WhatsApp/X) below - only shown

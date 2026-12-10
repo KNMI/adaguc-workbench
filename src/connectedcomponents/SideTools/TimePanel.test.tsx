@@ -207,10 +207,21 @@ describe('TimePanel', () => {
     const latestCell = screen.getByText('02:00z*');
     const latestRow = latestCell.closest('tr');
     expect(latestRow).not.toBeNull();
-    expect(latestRow).toHaveStyle({ backgroundColor: awbColors.water });
+    // The colours are CSS variables, which the app's theme gives their
+    // values (see appTheme) - here, the test does.
+    const giveColor = (cssVariable: string, value: string): void => {
+      document.documentElement.style.setProperty(
+        /var\((--[\w-]+)\)/.exec(cssVariable)?.[1] ?? '',
+        value,
+      );
+    };
+    giveColor(awbColors.water, 'rgb(1, 2, 3)');
+    giveColor(awbColors.surface, 'rgb(4, 5, 6)');
+    expect(latestRow).toHaveStyle({ backgroundColor: 'rgb(1, 2, 3)' });
 
     const earlierRow = screen.getByText('00:00z').closest('tr');
-    expect(earlierRow).toHaveStyle({ backgroundColor: awbColors.surface });
+    expect(earlierRow).toHaveStyle({ backgroundColor: 'rgb(4, 5, 6)' });
+    document.documentElement.removeAttribute('style');
 
     fireEvent.mouseOver(latestCell);
     expect(await screen.findByRole('tooltip')).toHaveTextContent(

@@ -23,12 +23,30 @@ vi.mock('./OpenLayersHistogramBoxSelect', () => ({
 }));
 
 // Lets each test decide which srs's OpenLayers knows - by default, all.
-const mockGraticuleCalls = vi.hoisted(() => [] as { zIndex: number }[]);
+const mockGraticuleCalls = vi.hoisted(
+  () => [] as { zIndex: number; grid?: string; lineCount?: number }[],
+);
 vi.mock('./OpenLayersGraticule', () => ({
-  default: (props: { zIndex: number }) => {
+  default: (props: { zIndex: number; grid?: string; lineCount?: number }) => {
     mockGraticuleCalls.push(props);
     return null;
   },
+}));
+
+// Reads the layers' grids from their services - covered by its own tests.
+const mockDataOutlineCalls = vi.hoisted(
+  () => [] as { mapId: string; zIndex: number }[],
+);
+vi.mock('./OpenLayersDataOutline', () => ({
+  default: (props: { mapId: string; zIndex: number }) => {
+    mockDataOutlineCalls.push(props);
+    return null;
+  },
+}));
+
+// The pin follows the real map's projection - covered by its own tests.
+vi.mock('./MapPin', () => ({
+  default: () => null,
 }));
 
 vi.mock('ol/proj', () => ({
@@ -500,7 +518,7 @@ describe('ReduxMapViewComponent', () => {
       {
         id: 'overlay-graticule',
         name: 'graticule',
-        title: 'Latitude/longitude lines (follow the zoom level)',
+        title: 'Latitude/longitude lines',
         type: 'graticule',
         layerType: LayerType.overLayer,
         enabled: true,
@@ -533,12 +551,91 @@ describe('ReduxMapViewComponent', () => {
     );
   });
 
+  it("draws the data layers' outline itself, above the data layers, and only while it is switched on", () => {
+    const outline = {
+      id: 'overlay-dataoutline',
+      name: 'dataoutline',
+      title: 'Outline of the data layers',
+      type: 'dataoutline',
+      layerType: LayerType.overLayer as const,
+    };
+    const dataLayer: AdagucLayer = {
+      id: 'layer-data',
+      name: 'Data layer',
+      serviceUrl: 'http://example.com/wms',
+      style: 'default',
+      dimensions: [],
+      enabled: true,
+      opacity: 1,
+    };
+    initialState.viewer.maps[mapId].layers = [dataLayer];
+
+    initialState.viewer.baseLayers = [{ ...outline, enabled: false }];
+    mockDataOutlineCalls.length = 0;
+    const { unmount } = render(<ReduxMapViewComponent mapId={mapId} />);
+    expect(mockDataOutlineCalls).toHaveLength(0);
+    unmount();
+
+    initialState.viewer.baseLayers = [{ ...outline, enabled: true }];
+    mockOpenLayersLayerCalls.length = 0;
+    render(<ReduxMapViewComponent mapId={mapId} />);
+
+    const zIndexById = new Map(
+      mockOpenLayersLayerCalls.map((call) => [call.id, call.zIndex]),
+    );
+    expect(zIndexById.has('overlay-dataoutline')).toBe(false);
+    expect(mockDataOutlineCalls.length).toBeGreaterThan(0);
+    expect(mockDataOutlineCalls[0].mapId).toBe(mapId);
+    expect(mockDataOutlineCalls[0].zIndex).toBeGreaterThan(
+      zIndexById.get('layer-data') ?? NaN,
+    );
+  });
+
+  it("draws the coarser and finer latitude/longitude lines, and the grid of the map's projection, each as asked for", () => {
+    initialState.viewer.baseLayers = [
+      {
+        id: 'overlay-graticule-fine',
+        name: 'graticule-fine',
+        title: 'Latitude/longitude lines (fine)',
+        type: 'graticule',
+        lineCount: 20,
+        layerType: LayerType.overLayer,
+        enabled: true,
+      },
+      {
+        id: 'overlay-projectiongrid',
+        name: 'projectiongrid',
+        title: 'Grid lines of the map projection',
+        type: 'projectiongrid',
+        layerType: LayerType.overLayer,
+        enabled: true,
+      },
+    ];
+    mockGraticuleCalls.length = 0;
+    mockOpenLayersLayerCalls.length = 0;
+
+    render(<ReduxMapViewComponent mapId={mapId} />);
+
+    expect(
+      mockOpenLayersLayerCalls.some((call) => call.id?.startsWith('overlay-')),
+    ).toBe(false);
+    expect(mockGraticuleCalls).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ lineCount: 20 }),
+        expect.objectContaining({ grid: 'projection' }),
+      ]),
+    );
+    expect(
+      mockGraticuleCalls.find((call) => call.lineCount === 20)?.grid,
+    ).toBeUndefined();
+  });
+
   it('does not draw the latitude/longitude lines while they are switched off', () => {
     initialState.viewer.baseLayers = [
       {
         id: 'overlay-graticule',
         name: 'graticule',
-        title: 'Latitude/longitude lines (follow the zoom level)',
+        title: 'Latitude/longitude lines',
         type: 'graticule',
         layerType: LayerType.overLayer,
         enabled: false,
