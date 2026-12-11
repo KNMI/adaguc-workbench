@@ -1100,6 +1100,109 @@ describe('AutoWMS', () => {
     ).toHaveAttribute('href', `${WMS_URL}SERVICE=WMS&REQUEST=GetCapabilities`);
   });
 
+  it("goes up from a dataset's WMS url to its server's AutoWMS, at the datasets folder", async () => {
+    const DATASET_WMS_URL =
+      'https://geoservices.knmi.nl/adagucserver?dataset=10-minute-in-situ-meteorological-observations&SERVICE=WMS&REQUEST=GetCapabilities';
+    const DERIVED_AUTOWMS = 'https://geoservices.knmi.nl/autowms';
+    const mockFetch = makeFetchMock((url) => {
+      if (url === './config.json') {
+        return Promise.resolve({});
+      }
+      if (url === `${DERIVED_AUTOWMS}?request=getfiles&path=`) {
+        return Promise.resolve({ result: [] });
+      }
+      if (
+        url === `${DERIVED_AUTOWMS}?request=getfiles&path=/adaguc::datasets`
+      ) {
+        return Promise.resolve({
+          result: [
+            {
+              path: '/adaguc::datasets/radar.xml',
+              name: 'radar',
+              leaf: true,
+              adaguc: 'https://geoservices.knmi.nl/adagucserver?dataset=radar&',
+            },
+          ],
+        });
+      }
+      return Promise.resolve({ detail: 'Not Found' });
+    });
+    globalThis.fetch = mockFetch;
+    mockQueryWMSLayers.mockResolvedValue([]);
+    mockQueryWMSServiceInfo.mockResolvedValue({
+      abstract: '',
+    } as unknown as WMSServiceInfo);
+    render(<AutoWMS addLayer={vi.fn()} />);
+    await flushConfigFetch(mockFetch);
+
+    fireEvent.change(screen.getByLabelText('Add AutoWMS or WMS service'), {
+      target: { value: DATASET_WMS_URL },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Load service' }));
+    // The dataset it serves, to copy.
+    expect(
+      await screen.findByText('10-minute-in-situ-meteorological-observations'),
+    ).toBeInTheDocument();
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    fireEvent.click(
+      within(
+        screen.getByText('10-minute-in-situ-meteorological-observations')
+          .parentElement as HTMLElement,
+      ).getByRole('button', { name: 'copy' }),
+    );
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(
+        '10-minute-in-situ-meteorological-observations',
+      );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Up one level' }));
+
+    expect(await screen.findByText('radar')).toBeInTheDocument();
+    expect(
+      screen.getByRole('combobox', { name: 'Add AutoWMS or WMS service' }),
+    ).toHaveValue(DERIVED_AUTOWMS);
+    expect(
+      screen.getByText(`Current path: /adaguc::datasets`),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        `Auto-derived AutoWMS link ${DERIVED_AUTOWMS} from the WMS service ✅`,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('says so when no AutoWMS is found for a WMS url, and stays there', async () => {
+    const mockFetch = makeFetchMock((url) =>
+      Promise.resolve(url === './config.json' ? {} : { notAListing: true }),
+    );
+    globalThis.fetch = mockFetch;
+    mockQueryWMSLayers.mockResolvedValue([]);
+    mockQueryWMSServiceInfo.mockResolvedValue({
+      abstract: '',
+    } as unknown as WMSServiceInfo);
+    render(<AutoWMS addLayer={vi.fn()} />);
+    await flushConfigFetch(mockFetch);
+
+    fireEvent.change(screen.getByLabelText('Add AutoWMS or WMS service'), {
+      target: { value: WMS_URL },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Load service' }));
+    await waitForLoadingToFinish();
+    fireEvent.click(screen.getByRole('button', { name: 'Up one level' }));
+
+    expect(
+      await screen.findByText(`No AutoWMS service found for ${WMS_URL}`),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('combobox', { name: 'Add AutoWMS or WMS service' }),
+    ).toHaveValue(WMS_URL);
+  });
+
   it('confirms a service opened with Load, but not one loaded at start-up', async () => {
     const mockFetch = makeFetchMock(configJsonHandler);
     globalThis.fetch = mockFetch;

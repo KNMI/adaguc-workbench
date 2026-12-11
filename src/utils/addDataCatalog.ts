@@ -139,13 +139,17 @@ export const addDataEntries: AddDataEntry[] = [
     updates: 'Every 5 minutes',
     // Without a time, so it opens at the latest; animating the radar, and
     // the stations along with it (their times overlap, so they're linked).
+    // Both auto-update, so new radar images and station values keep coming
+    // in while the map stays open.
     view: [
       'srs=EPSG%3A28992',
       'bbox=-106830.99268685706,156321.6945539466,377490.0780473787,735789.0602209654',
       'service=https%3A%2F%2Fgeoservices.knmi.nl%2Fadagucserver%3Fdataset%3D10-minute-in-situ-meteorological-observations%26%2Chttps%3A%2F%2Fgeoservices.knmi.nl%2Fadagucserver%3Fdataset%3DRADAR%26',
       'layer=10M%2Fta$image%2Fpng$true$observation.temperature%2Fpoint$1$0,RAD_NL25_PCP_CM$image%2Fpng$true$radar%2Fnearest$1$1',
       'animate=1%24group',
-      'baselayers=baselayer-knmi-app-background',
+      'autoupdate=0%2C1',
+      // With coarse latitude/longitude lines and the outline of the data.
+      'baselayers=baselayer-knmi-app-background%2Coverlay-graticule-coarse%2Coverlay-dataoutline',
       // Opens with both side panels collapsed: all map.
       'collapsed=layers%2Ctools',
     ].join('&'),

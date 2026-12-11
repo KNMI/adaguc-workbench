@@ -1,6 +1,7 @@
 import {
   AddDataEntry,
   AddDataPreview,
+  AddDataViewEntry,
   addDataCategories,
   addDataEntries,
   getAddDataEntryKey,
@@ -8,7 +9,10 @@ import {
   isAddDataView,
 } from './addDataCatalog';
 import { parsePermalinkLayers } from './permalinkView';
+import { DEFAULT_BASE_LAYERS } from './baseLayerPresets';
 import {
+  parseAutoUpdate,
+  parseBaseLayers,
   parseCollapsedPanels,
   parseLayerDimensions,
 } from '../connectedcomponents/permalinkLayerState';
@@ -86,6 +90,33 @@ describe('the complete maps', () => {
         parseCollapsedPanels(new URLSearchParams(entry.view).get('collapsed')),
       ).toEqual(['layers', 'tools']);
     });
+  });
+
+  it('auto-update both layers of the rain and temperature map', () => {
+    const entry = addDataEntries.find(
+      (candidate) => candidate.title === 'Rain and temperature, animated',
+    );
+    expect(entry && isAddDataView(entry)).toBe(true);
+    const params = new URLSearchParams((entry as AddDataViewEntry).view);
+    expect(parsePermalinkLayers(params)).toHaveLength(2);
+    expect(parseAutoUpdate(params.get('autoupdate'))).toEqual([0, 1]);
+  });
+
+  it('show coarse latitude/longitude lines and the data outline on the rain and temperature map', () => {
+    const entry = addDataEntries.find(
+      (candidate) => candidate.title === 'Rain and temperature, animated',
+    ) as AddDataViewEntry;
+    const params = new URLSearchParams(entry.view);
+    expect(
+      parseBaseLayers(
+        params.get('baselayers'),
+        DEFAULT_BASE_LAYERS.map((baseLayer) => baseLayer.id),
+      ),
+    ).toEqual([
+      'baselayer-knmi-app-background',
+      'overlay-graticule-coarse',
+      'overlay-dataoutline',
+    ]);
   });
 });
 

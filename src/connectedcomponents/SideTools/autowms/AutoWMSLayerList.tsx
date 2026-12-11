@@ -18,6 +18,7 @@ import {
   matchesFilter,
 } from './AutoWMSExplorerList';
 import { capabilitiesUrl } from './autoWMSData';
+import { getWMSServiceDataReference } from '../../../utils/guessAutoWMSForWMSService';
 
 const PREVIEW_SIZE_PX = 140;
 
@@ -76,6 +77,9 @@ const AutoWMSLayerList = ({
 }: AutoWMSLayerListProps): React.ReactElement => {
   const visiblePreviewCount = useProgressiveRevealCount(layers.length, layers);
   const wmsLink = capabilitiesUrl(serviceUrl);
+  // The dataset (or file) the service serves, as its url names it - what
+  // goes into another service's url or a dataset configuration.
+  const dataReference = getWMSServiceDataReference(serviceUrl);
 
   // Many services (e.g. SAT) list hundreds of layers - matching against
   // both title and name covers both "Temperature 2m" (title) and
@@ -111,6 +115,22 @@ const AutoWMSLayerList = ({
             {wmsLink}
           </Typography>
         </Stack>
+        {dataReference && (
+          <Stack
+            direction="row"
+            spacing={0.5}
+            sx={{ alignItems: 'center', mt: 0.5 }}
+          >
+            <Chip size="small" label={dataReference.key} variant="outlined" />
+            <CopyToClipBoard
+              info={`${dataReference.key} ${dataReference.value}`}
+              text={dataReference.value}
+            />
+            <Typography variant="body2" sx={{ wordBreak: 'break-all' }}>
+              {dataReference.value}
+            </Typography>
+          </Stack>
+        )}
       </Box>
       {error && <FetchErrorMessage message={error} />}
       {layers.length > 0 && (

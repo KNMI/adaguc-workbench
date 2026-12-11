@@ -39,6 +39,7 @@ import {
 } from '../../utils/recentServices';
 import { fetchDefaultAutoWMSService } from '../../utils/defaultAutoWMSService';
 import { resolveAutoWMSUrl } from '../../utils/resolveAutoWMSUrl';
+import { guessAutoWMSForWMSService } from '../../utils/guessAutoWMSForWMSService';
 import { useKeyedState } from '../../utils/useKeyedState';
 
 const AUTOWMS_INPUT_DEBOUNCE_MS = 600;
@@ -168,13 +169,55 @@ const AutoWMS = ({
     });
   };
 
-  // Backs out one level: out of a selected dataset's layers, or one folder
-  // segment up the explorer path - shared by the "Up one level" icon
-  // button, its own full-width clone right under the header, and the
-  // Backspace shortcut below, which all do exactly this.
+  // The service shown now, for a guess (below) that is answered after
+  // another one was opened, to see that it came too late.
+  const shownService = React.useRef(autoWMSService);
+  React.useEffect(() => {
+    shownService.current = autoWMSService;
+  }, [autoWMSService]);
+
+  // A WMS url entered directly has no folder to go up to - its server's
+  // AutoWMS explorer, if it has one, opened at the folder that lists it
+  // (its datasets, or its file's folder), is the level above it.
+  const goUpFromWMSService = (): void => {
+    const wmsService = autoWMSService;
+    setIsResolving(true);
+    guessAutoWMSForWMSService(wmsService)
+      .then((guess) => {
+        if (shownService.current !== wmsService) {
+          return;
+        }
+        if (!guess) {
+          setOpenedMessage(`No AutoWMS service found for ${wmsService}`);
+          return;
+        }
+        setOGCWMSService('');
+        setCurrentLeaf('');
+        setPath(guess.path);
+        setAutoWMSServiceInput(guess.service);
+        setAutoWMSService(guess.service);
+        setRecentServices(rememberRecentService(guess.service));
+        setOpenedMessage(
+          `Auto-derived AutoWMS link ${guess.service} from the WMS service \u2705`,
+        );
+      })
+      .catch((e: unknown) => {
+        // eslint-disable-next-line no-console
+        console.error(e);
+      })
+      .finally(() => {
+        setIsResolving(false);
+      });
+  };
+
+  // Backs out one level: out of a selected dataset's layers, one folder
+  // segment up the explorer path, or from a WMS url entered directly to
+  // its server's AutoWMS - shared by the "Up one level" icon button, its
+  // own full-width clone right under the header, and the Backspace
+  // shortcut below, which all do exactly this.
   const goUpOneLevel = (): void => {
     if (isWMSService(autoWMSService)) {
-      refresh();
+      goUpFromWMSService();
       return;
     }
     setOGCWMSService('');

@@ -35,10 +35,17 @@ const footprintStyle = [
   new Style({ stroke: new Stroke({ color: LINE_COLOR, width: 2 }) }),
 ];
 // Dashed: only the layer's bounding box, the data is somewhere inside it.
+// Thinner and fainter than the grid's edge, as it says less.
 const boundingBoxStyle = [
-  edgeStyle,
   new Style({
-    stroke: new Stroke({ color: LINE_COLOR, width: 2, lineDash: [8, 6] }),
+    stroke: new Stroke({ color: 'rgba(255, 255, 255, 0.4)', width: 2.5 }),
+  }),
+  new Style({
+    stroke: new Stroke({
+      color: 'rgba(200, 30, 100, 0.55)',
+      width: 1.25,
+      lineDash: [6, 6],
+    }),
   }),
 ];
 
