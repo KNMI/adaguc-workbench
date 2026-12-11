@@ -23,6 +23,8 @@ const mockQueryWMSServiceInfo = vi.mocked(queryWMSServiceInfo);
 
 const AUTOWMS_URL = 'http://localhost:8080/autowms?';
 const WMS_URL = 'http://example.com/wms?SERVICE=WMS&';
+// WMS_URL as the service it is for - without the SERVICE=WMS of a request.
+const WMS_SERVICE = 'http://example.com/wms?';
 
 type FetchMockEntry = { url: string; init?: RequestInit };
 
@@ -202,7 +204,7 @@ describe('AutoWMS', () => {
 
     await waitFor(() => {
       expect(mockQueryWMSLayers).toHaveBeenCalledWith(
-        `${WMS_URL}SERVICE=WMS&REQUEST=GetCapabilities`,
+        `${WMS_SERVICE}SERVICE=WMS&REQUEST=GetCapabilities`,
         true,
       );
     });
@@ -211,7 +213,7 @@ describe('AutoWMS', () => {
     expect(screen.getByText(/Test abstract/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByAltText('Layer One'));
-    expect(addLayer).toHaveBeenCalledWith(WMS_URL, 'layer1');
+    expect(addLayer).toHaveBeenCalledWith(WMS_SERVICE, 'layer1');
   });
 
   it('ignores a stale GetCapabilities response after the service changes again before it resolves', async () => {
@@ -243,7 +245,7 @@ describe('AutoWMS', () => {
 
     await waitFor(() => {
       expect(mockQueryWMSLayers).toHaveBeenCalledWith(
-        `${WMS_URL}SERVICE=WMS&REQUEST=GetCapabilities`,
+        `${WMS_SERVICE}SERVICE=WMS&REQUEST=GetCapabilities`,
         true,
       );
     });
@@ -1097,7 +1099,10 @@ describe('AutoWMS', () => {
 
     expect(
       await screen.findByRole('link', { name: 'Open request in new tab' }),
-    ).toHaveAttribute('href', `${WMS_URL}SERVICE=WMS&REQUEST=GetCapabilities`);
+    ).toHaveAttribute(
+      'href',
+      `${WMS_SERVICE}SERVICE=WMS&REQUEST=GetCapabilities`,
+    );
   });
 
   it("goes up from a dataset's WMS url to its server's AutoWMS, at the datasets folder", async () => {

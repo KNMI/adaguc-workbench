@@ -25,6 +25,7 @@ import {
   AutoWMSItem,
   autoWMSListingKey,
   capabilitiesUrl,
+  getWMSServiceBase,
   isWMSService,
   listingUrl,
   useAutoWMSListing,
@@ -280,13 +281,18 @@ const AutoWMS = ({
       return;
     }
     if (isWMSService(service)) {
+      // Its layers are listed, previewed and added from the service, not
+      // from the request a pasted link may be.
+      const wmsService = getWMSServiceBase(service);
       setAutoWMSService(service);
-      setOGCWMSService(service);
+      setOGCWMSService(wmsService);
       setRecentServices(rememberRecentService(service));
       if (announce) {
         setOpenedMessage(`Opened ${service} in AutoWMS \u2705`);
       }
-      void queryClient.invalidateQueries({ queryKey: wmsServiceKey(service) });
+      void queryClient.invalidateQueries({
+        queryKey: wmsServiceKey(wmsService),
+      });
       return;
     }
 

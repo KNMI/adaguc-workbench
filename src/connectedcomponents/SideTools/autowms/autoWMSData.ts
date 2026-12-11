@@ -39,8 +39,30 @@ export const describeFetchError = (error: unknown): string =>
 export const listingUrl = (service: string, path: string): string =>
   `${makeGoodServiceLink(service)}request=getfiles&path=${path}`;
 
+// The parameters of one WMS request, rather than of the service.
+const REQUEST_PARAMS = new Set(['service', 'request', 'version']);
+
+// A WMS url as the service it is for, with a separator to append a
+// parameter to: without the SERVICE, REQUEST and VERSION of a request (as
+// a pasted GetCapabilities link has), and keeping the rest - a dataset or
+// source - as written.
+export const getWMSServiceBase = (wmsUrl: string): string => {
+  const queryStart = wmsUrl.indexOf('?');
+  if (queryStart === -1) {
+    return makeGoodServiceLink(wmsUrl);
+  }
+  const kept = wmsUrl
+    .slice(queryStart + 1)
+    .split('&')
+    .filter((param) => {
+      const key = param.split('=')[0].toLowerCase();
+      return key.length > 0 && !REQUEST_PARAMS.has(key);
+    });
+  return `${wmsUrl.slice(0, queryStart)}?${kept.map((param) => `${param}&`).join('')}`;
+};
+
 export const capabilitiesUrl = (wmsService: string): string =>
-  `${wmsService}SERVICE=WMS&REQUEST=GetCapabilities`;
+  `${getWMSServiceBase(wmsService)}SERVICE=WMS&REQUEST=GetCapabilities`;
 
 // Shared by both queries: the app's QueryClient (wmsQueryClient) would
 // otherwise retry a failed request 3 times and refetch on window focus -
